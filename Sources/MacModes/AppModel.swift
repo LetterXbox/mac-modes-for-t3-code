@@ -61,6 +61,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var switchTrustIssue: String? = nil
     @Published private(set) var switchRecord = SwitchRecord()
     @Published private(set) var liveStatus: EnvironmentStatus? = nil
+    @Published private(set) var needsAccessibility = false
     @Published var managerTab = ManagerTab.switches
     @Published var state: AppState
     @Published var isSwitching = false
@@ -124,6 +125,7 @@ final class AppModel: ObservableObject {
             }
         }
         reloadSwitches()
+        refreshAccessibility()
         if let current = activeMode, let activeSwitches, (try? switches.steps(for: current)) != activeSwitches {
             endMode("A switch used by \(current.name) changed. Choose a mode again.")
         }
@@ -299,6 +301,11 @@ final class AppModel: ObservableObject {
             statusBanner = StatusBanner(
                 .warning, "\(shown.name) changed in modes.json. Nothing was switched. Check the modes and choose again."
             )
+            return
+        }
+
+        if needsAccessibility, switches.requiresAccessibility(for: profile) {
+            statusBanner = StatusBanner(AppProblem.accessibilityRequired)
             return
         }
 
@@ -727,6 +734,15 @@ final class AppModel: ObservableObject {
         } catch {
             launchAtLogin = LaunchAtLogin.isEnabled
             statusBanner = StatusBanner(.error, "Couldn’t update Launch at Login. Install Mac Modes in /Applications first.")
+        }
+    }
+
+    func refreshAccessibility() {
+        let missing = profiles.contains { switches.requiresAccessibility(for: $0) }
+            && !ClashMenuController.isAccessibilityTrusted()
+        if needsAccessibility != missing { needsAccessibility = missing }
+        if !missing, statusBanner == StatusBanner(AppProblem.accessibilityRequired) {
+            statusBanner = nil
         }
     }
 

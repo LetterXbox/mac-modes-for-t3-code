@@ -101,7 +101,15 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         eventMonitor.start()
         self.monitor = eventMonitor
 
-        Task { await appModel.refreshStatus() }
+        if appModel.needsAccessibility {
+            openManagerWindow(.switches)
+        } else {
+            Task { await appModel.refreshStatus() }
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        model?.refreshAccessibility()
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -199,6 +207,12 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(header)
         headerItem = header
 
+        if model.needsAccessibility {
+            let setup = menu.addItem(
+                withTitle: "Set Up Accessibility…", action: #selector(openSwitchesAction(_:)), keyEquivalent: ""
+            )
+            setup.target = self
+        }
         if model.needsAttention, let banner = model.statusBanner {
             let alertItem = NSMenuItem(
                 title: "⚠ \(banner.text)",
