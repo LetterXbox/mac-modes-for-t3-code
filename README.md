@@ -10,7 +10,7 @@ Every time I left home, I needed my agents to pause work that depended on the Ma
 
 That's why I built Mac Modes.
 
-[Download Mac Modes 1.0.1 for Apple Silicon](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.1/MacModes-1.0.1-arm64.zip) · macOS 15 or later
+[Download Mac Modes 1.1.0 for Apple Silicon](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.1.0/MacModes-1.1.0-arm64.zip) · macOS 15 or later
 
 ## Default modes
 
@@ -29,18 +29,19 @@ Start from [examples/clashmac.json](examples/clashmac.json) to opt into ClashMac
 
 Click the menu bar icon (`switch.2` when unset, the active mode symbol when active, `arrow.trianglehead.2.clockwise` while switching or sending, or an orange warning triangle when state drifts) to open these controls:
 
-- **Mode header and mode items.** Show the active mode summary, **Set Up Accessibility…** when a configured mode needs Accessibility access, configured modes with notification badges such as `Resume 1` or `Pause 1`, and **Clear Mode** when a mode is active.
+- **Mode header and mode items.** Show the active mode summary, **Set Up Menu Access…** when a configured mode needs Accessibility access, configured modes with notification badges such as `Resume 1` or `Pause 1`, and **Clear Mode** when a mode is active.
 - **Switches** submenu. Lists up to 15 switches with items needing attention first, followed by **Manage Switches…** (with a count badge when more than 15 exist) and **Refresh Status** (`⌘R`).
 - **Manage Switches…** (`⌘,`). Opens the **Mac Modes** manager window on the **Switches** tab.
 - **Threads** submenu. Lists saved threads with checkboxes and status badges (`New`, `Paused`, `Resumed`, `Leaving`, or `Check T3`), followed by **Manage Threads & Settings…**. Newly saved threads can receive Resume or Pause on first use without a prior Pause. When an active mode has pending notifications, **Send Pause (N)** or **Send Resume (N)** appears below **Threads**.
 - **Prepare to Leave** and **Cancel Departure**. Send or withdraw advance departure notices for checked threads.
-- **Quit Mac Modes** (`⌘Q`). Exits the app when no switch or send is in progress.
+- **Check for Updates…** Checks the GitHub release feed for signed updates when no switch, send, or thread lookup is in progress.
+- **Quit Mac Modes** (`⌘Q`). Exits the app when no switch, send, or thread lookup is in progress.
 
 The **Mac Modes** manager window has three tabs:
 
 - **Switches.** Provides a mode picker (**Choose Mode** and **Clear Mode**), a status summary, a **Refresh status** button, and a search field that filters switches by name or `id`. Unapproved external switches show **Review…**, and approved switches provide **Revoke Approval** in their **…** menu.
 - **Threads.** Adds T3 thread links, toggles thread selection, shows delivery badges and row errors, resets sent state, removes threads, and runs **Send Pause (N)** or **Send Resume (N)**.
-- **Settings.** Configures **T3 Server (SSH)** settings and **Launch at Login**.
+- **Settings.** Configures **T3 Server (SSH)** settings, **Launch at Login**, and **Updates** (manual update checks, optional daily checks, and automatic download and install).
 
 ## Configure modes and external switches
 
@@ -127,9 +128,17 @@ Mac Modes requires macOS 15 or later on Apple Silicon (`arm64`).
 
 ### Install from a release archive
 
-Download the signed and notarized [release archive](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.1/MacModes-1.0.1-arm64.zip), unpack it, and move `MacModes.app` into `/Applications`.
+Download the signed and notarized [release archive](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.1.0/MacModes-1.1.0-arm64.zip), unpack it, and move `MacModes.app` into `/Applications`.
 
-The built-in default modes need no Accessibility access. If a configured mode controls ClashMac or sets a `menu` external switch to `on` or `off`, Mac Modes opens the manager window at launch when Accessibility access is missing. Click **Open Accessibility Settings** and turn on **Mac Modes** in **System Settings**, **Privacy & Security**, **Accessibility**. Return to Mac Modes to clear the warning and choose your mode. You can close the manager window and use modes that do not need Accessibility access, or reopen setup from **Set Up Accessibility…** in the menu bar.
+The built-in default modes need no Accessibility access. If a configured mode controls ClashMac or sets a `menu` external switch to `on` or `off`, Mac Modes opens the manager window at launch when Accessibility access is missing and names the controls that need access. Click **Open System Settings**. Under **Privacy & Security**, look for **System & App Protection Override** on macOS 27.3 or later, or **Accessibility** on earlier versions. If **MacModes.app** is missing, drag its icon from the manager into the list or click **+** and choose it from Applications. Review the requested access and approve it in macOS. Return to Mac Modes to clear the warning and choose your mode. You can close the manager window and use modes that do not need Accessibility access, or reopen setup from **Set Up Menu Access…** in the menu bar.
+
+### Update Mac Modes
+
+Release builds use Sparkle 2.11.2 to verify and install signed updates from the GitHub release feed. To check for an update manually, choose **Check for Updates…** from the menu bar or from the **Updates** section of **Settings**.
+
+Background update checks are off by default. In the **Updates** section of **Settings**, turn on **Check daily for updates** to check once a day. Once daily checks are on, you can also turn on **Download and install updates automatically**. Turning off **Check daily for updates** turns off both options.
+
+If you are upgrading from 1.0.0 or 1.0.1, quit Mac Modes and replace `/Applications/MacModes.app` manually with 1.1.0 once. After that, you can update Mac Modes from inside the app.
 
 ### Build from source on a Mac
 
@@ -138,10 +147,10 @@ Run the unit tests and package the app bundle on an Apple Silicon Mac with Swift
 ```bash
 swift test
 python3 -m unittest discover -s Tests/scripts
-./scripts/package-app.sh 1.0.1 9
+./scripts/package-app.sh 1.1.0 10
 ```
 
-`scripts/package-app.sh` writes `outputs/MacModes.app` and signs it with a locally installed `Developer ID Application` certificate by default so macOS keeps Accessibility permissions across rebuilds. Pass `--ad-hoc` for local unsigned testing.
+During the build, SwiftPM downloads the pinned Sparkle 2.11.2 binary archive and verifies it against the checksum in `Package.swift`. `scripts/package-app.sh` writes `outputs/MacModes.app` and signs it with a locally installed `Developer ID Application` certificate by default so macOS keeps Accessibility permissions across rebuilds. Pass `--ad-hoc` for local unsigned testing.
 
 ## Set up T3 Code notifications safely
 
@@ -165,8 +174,8 @@ Use these steps to disable notifications, remove switches, or uninstall Mac Mode
 - **Stop notifying a thread.** Uncheck it in **Threads**, or remove it with the trash button (**Remove thread**) in the **Threads** tab.
 - **Disable T3 notifications.** Remove all saved threads in **Threads**, or clear **SSH Target** in **Settings** and click **Save**.
 - **Remove an external switch.** Delete it from every profile in `modes.json`, push or update `modes.json`, choose **Revoke Approval** from the switch's **…** menu in **Manage Switches…**, and delete `~/Library/Application Support/MacModes/switches/<id>.json`.
-- **Uninstall Mac Modes.** Turn off **Launch at Login** in **Settings**, choose **Quit Mac Modes**, delete `/Applications/MacModes.app`, delete `~/Library/Application Support/MacModes`, and remove **Mac Modes** from **System Settings**, **Privacy & Security**, **Accessibility** if granted.
+- **Uninstall Mac Modes.** Turn off **Launch at Login** in **Settings**, choose **Quit Mac Modes**, delete `/Applications/MacModes.app`, delete `~/Library/Application Support/MacModes`, and remove **Mac Modes** from **System Settings**, **Privacy & Security**, **System & App Protection Override** (formerly **Accessibility**) if granted.
 
 ## License
 
-Mac Modes for T3 Code is released under the [MIT License](LICENSE).
+Mac Modes for T3 Code is released under the [MIT License](LICENSE). Bundled Sparkle 2.11.2 is distributed under the license in [docs/Sparkle-LICENSE.txt](docs/Sparkle-LICENSE.txt).

@@ -138,6 +138,24 @@ mv "$WORK/MacModes.retagged" "$APP/Contents/MacOS/MacModes"
 chmod 755 "$APP/Contents/MacOS/MacModes"
 
 cp "$ROOT/docs/Sparkle-LICENSE.txt" "$APP/Contents/Resources/"
+binary="$APP/Contents/MacOS/MacModes"
+rpaths() {
+    otool -l "$binary" | awk '/cmd LC_RPATH/ { getline; getline; sub(/^ *path /, ""); sub(/ \(offset .*/, ""); print }'
+}
+paths="$(rpaths)"
+while IFS= read -r path; do
+    case "$path" in
+        /usr/lib/swift|@executable_path/../Frameworks) ;;
+        *) install_name_tool -delete_rpath "$path" "$binary" ;;
+    esac
+done <<< "$paths"
+paths="$(rpaths)"
+if ! grep -Fxq '@executable_path/../Frameworks' <<< "$paths" ||
+    grep -Fvx -e '/usr/lib/swift' -e '@executable_path/../Frameworks' <<< "$paths" >/dev/null; then
+    echo "error: unexpected runtime search paths" >&2
+    exit 1
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -199,7 +217,6 @@ ditto "$BIN_DIR/Sparkle.framework" "$FRAMEWORK"
 SPARKLE="$FRAMEWORK/Versions/B"
 test "$(plutil -extract CFBundleShortVersionString raw "$SPARKLE/Resources/Info.plist")" = "2.11.2"
 otool -L "$APP/Contents/MacOS/MacModes" | grep -F '@rpath/Sparkle.framework/Versions/B/Sparkle ' >/dev/null
-otool -l "$APP/Contents/MacOS/MacModes" | grep -F 'path @executable_path/../Frameworks ' >/dev/null
 
 if [ "$AD_HOC" -eq 0 ]; then
     for item in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Downloader.xpc" \
