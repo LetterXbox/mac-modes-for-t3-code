@@ -63,6 +63,12 @@ struct ManagerView: View {
         if let issue = model.switchTrustIssue {
             warning(issue)
         }
+        if model.needsAccessibility, model.statusBanner?.showAccessibilityAction != true {
+            bannerView(StatusBanner(
+                .warning, "To control app menus, turn on Mac Modes in Privacy & Security → Accessibility.",
+                showAccessibilityAction: true
+            ), dismissible: false)
+        }
         if let banner = model.statusBanner {
             bannerView(banner)
         }
@@ -379,7 +385,7 @@ struct ManagerView: View {
             .clipShape(Capsule())
     }
 
-    private func bannerView(_ banner: StatusBanner) -> some View {
+    private func bannerView(_ banner: StatusBanner, dismissible: Bool = true) -> some View {
         let color: Color = switch banner.tone {
         case .info: .blue
         case .success: .green
@@ -392,13 +398,15 @@ struct ManagerView: View {
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Button {
-                    model.statusBanner = nil
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption)
+                if dismissible {
+                    Button {
+                        model.statusBanner = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
                 }
-                .buttonStyle(.borderless)
             }
             if banner.showAccessibilityAction {
                 Button("Open Accessibility Settings") {

@@ -62,6 +62,15 @@ public struct SwitchLibrary: Equatable, Sendable {
         })
     }
 
+    public func requiresAccessibility(for profile: ModeProfile) -> Bool {
+        profile.usesClashMac || profile.switches.contains { setting in
+            guard setting.state != .manual,
+                  let definition = entries.first(where: { $0.id == setting.id })?.definition,
+                  case .menu = definition.mechanism else { return false }
+            return true
+        }
+    }
+
     public func steps(for profile: ModeProfile) throws -> [SwitchStep] {
         try profile.switches.compactMap { setting in
             guard let turnOn = setting.state.target else { return nil }

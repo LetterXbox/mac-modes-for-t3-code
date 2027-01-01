@@ -47,6 +47,23 @@ final class SwitchOverviewTests: XCTestCase {
         )
     }
 
+    func testAccessibilityOnlyForConfiguredMenuActionsAndClash() throws {
+        let json = #"{"name":"Tool","type":"menu","bundleID":"com.example.tool","location":"statusItem","path":["Enabled"]}"#
+        let menu = try SwitchDefinition.parse(Data(json.utf8), id: "tool")
+        let library = SwitchLibrary(entries: [
+            .init(id: "tool", definition: menu, issue: nil), try entry("app")
+        ])
+        XCTAssertFalse(library.requiresAccessibility(for: .home))
+        XCTAssertTrue(library.requiresAccessibility(for: .clashHome))
+        var mode = ModeProfile.onTheGo
+        mode.switches = [.init(id: "app", state: .on), .init(id: "tool", state: .manual)]
+        XCTAssertFalse(library.requiresAccessibility(for: mode))
+        for state in [ModeProfile.Setting.on, .off] {
+            mode.switches = [.init(id: "missing", state: .on), .init(id: "tool", state: state)]
+            XCTAssertTrue(library.requiresAccessibility(for: mode))
+        }
+    }
+
     func testDefaultsShowOnlyTailscaleAndPower() {
         let defaults = ModeConfiguration.defaults.profiles
         let home = overview(defaults, active: .home, status: online)
