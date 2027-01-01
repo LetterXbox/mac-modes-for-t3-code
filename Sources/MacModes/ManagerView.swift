@@ -1,6 +1,7 @@
 import AppKit
 import ModeCore
 import SwiftUI
+import Sparkle
 
 struct ManagerView: View {
     @ObservedObject var model: AppModel
@@ -33,6 +34,9 @@ struct ManagerView: View {
                 Form {
                     serverSection
                     generalSection
+                    if let updates = model.updates {
+                        UpdateSettings(updater: updates.updater, busy: model.busy)
+                    }
                 }
                 .formStyle(.grouped)
             }
@@ -457,5 +461,35 @@ struct ManagerView: View {
                 linkInput = ""
             }
         }
+    }
+}
+
+private struct UpdateSettings: View {
+    let updater: SPUUpdater
+    let busy: Bool
+    @State private var checks = false
+    @State private var installs = false
+    @State private var canCheck = false
+
+    var body: some View {
+        Section("Updates") {
+            Toggle("Check daily for updates", isOn: Binding(
+                get: { checks },
+                set: { enabled in
+                    if !enabled { updater.automaticallyDownloadsUpdates = false }
+                    updater.automaticallyChecksForUpdates = enabled
+                }
+            ))
+            Toggle("Download and install updates automatically", isOn: Binding(
+                get: { installs && checks },
+                set: { updater.automaticallyDownloadsUpdates = $0 }
+            ))
+            .disabled(!checks)
+            Button("Check for Updates…") { updater.checkForUpdates() }
+                .disabled(!canCheck || busy)
+        }
+        .onReceive(updater.publisher(for: \.automaticallyChecksForUpdates)) { checks = $0 }
+        .onReceive(updater.publisher(for: \.automaticallyDownloadsUpdates)) { installs = $0 }
+        .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
     }
 }

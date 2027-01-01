@@ -1,6 +1,7 @@
 import Foundation
 import ModeCore
 import SwiftUI
+import Sparkle
 
 struct StatusBanner: Equatable {
     enum Tone: Int {
@@ -71,6 +72,11 @@ final class AppModel: ObservableObject {
     @Published var statusBanner: StatusBanner? = nil
     @Published var rowFeedback: [String: String] = [:]
     @Published var launchAtLogin: Bool = LaunchAtLogin.isEnabled
+
+    let updates: SPUStandardUpdaterController? = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil
+        ? nil : SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+
+    var busy: Bool { isSending || isSwitching || isAddingThread }
 
     private var modeStore: ModeConfigurationStore
     private let store: StateStore
