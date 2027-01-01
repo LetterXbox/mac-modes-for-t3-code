@@ -1,0 +1,12 @@
+{
+  "name": "Work Focus",
+  "type": "shortcut",
+  "status": {
+    "shortcut": "Work Focus Status",
+    "on": "on",
+    "off": "off"
+  },
+  "on": "Work Focus On",
+  "off": "Work Focus Off",
+  "timeoutSeconds": 20
+}

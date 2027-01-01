@@ -1,0 +1,69 @@
+{
+  "profiles": [
+    {
+      "id": "home",
+      "name": "Home",
+      "symbol": "house.fill",
+      "tailscale": "on",
+      "requiresAC": true,
+      "notify": "resume"
+    },
+    {
+      "id": "onTheGo",
+      "name": "On the Go",
+      "symbol": "figure.walk",
+      "tailscale": "off",
+      "requiresAC": false,
+      "notify": "pause"
+    },
+    {
+      "id": "focus",
+      "name": "Focus",
+      "symbol": "moon.fill",
+      "tailscale": "manual",
+      "requiresAC": false,
+      "notify": "none",
+      "switches": [
+        {
+          "id": "music",
+          "state": "off"
+        },
+        {
+          "id": "screenshot-thumbnail",
+          "state": "off"
+        },
+        {
+          "id": "work-focus",
+          "state": "on"
+        },
+        {
+          "id": "simulator-keyboard",
+          "state": "manual"
+        }
+      ]
+    },
+    {
+      "id": "simulator",
+      "name": "Simulator Testing",
+      "symbol": "iphone",
+      "tailscale": "manual",
+      "requiresAC": false,
+      "notify": "none",
+      "switches": [
+        {
+          "id": "screenshot-thumbnail",
+          "state": "on"
+        },
+        {
+          "id": "work-focus",
+          "state": "manual"
+        },
+        {
+          "id": "simulator-keyboard",
+          "state": "on"
+        }
+      ]
+    }
+  ],
+  "departureMinutes": [30, 60, 120, 180]
+}

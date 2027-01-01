@@ -1,0 +1,119 @@
+import Foundation
+
+public struct SwitchStep: Equatable, Sendable {
+    public let definition: SwitchDefinition
+    public let turnOn: Bool
+
+    var target: SwitchState { turnOn ? .on : .off }
+}
+
+public struct TrustedSwitch: Equatable, Sendable {
+    public let step: SwitchStep
+
+    public var definition: SwitchDefinition { step.definition }
+    public var turnOn: Bool { step.turnOn }
+
+    fileprivate init(_ step: SwitchStep) {
+        self.step = step
+    }
+}
+
+public enum SwitchError: Error, Equatable, Sendable, LocalizedError {
+    case unavailable(id: String, issue: String)
+    case notApproved(String)
+    case unknownState(String)
+    case notConfirmed(String, turnOn: Bool)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unavailable(let id, let issue):
+            "Switch \(id) can’t run: \(issue)"
+        case .notApproved(let name):
+            "Review and approve \(name) before it runs."
+        case .unknownState(let name):
+            "Couldn’t tell whether \(name) is on or off. It was not changed."
+        case .notConfirmed(let name, let turnOn):
+            "Couldn’t confirm \(name) is \(turnOn ? "on" : "off"). Check it."
+        }
+    }
+}
+
+public struct SwitchLibrary: Equatable, Sendable {
+    public struct Entry: Equatable, Identifiable, Sendable {
+        public let id: String
+        public let definition: SwitchDefinition?
+        public let issue: String?
+    }
+
+    public let entries: [Entry]
+
+    public init(entries: [Entry] = []) {
+        self.entries = entries
+    }
+
+    public static func load(_ ids: [String], from directory: URL) -> SwitchLibrary {
+        var seen = Set<String>()
+        return SwitchLibrary(entries: ids.filter { seen.insert($0).inserted }.map { id in
+            do {
+                return Entry(id: id, definition: try SwitchDefinition.read(id, from: directory), issue: nil)
+            } catch {
+                return Entry(id: id, definition: nil, issue: error.localizedDescription)
+            }
+        })
+    }
+
+    public func steps(for profile: ModeProfile) throws -> [SwitchStep] {
+        try profile.switches.compactMap { setting in
+            guard let turnOn = setting.state.target else { return nil }
+            let entry = entries.first { $0.id == setting.id }
+            guard let definition = entry?.definition else {
+                throw SwitchError.unavailable(id: setting.id, issue: entry?.issue ?? "Its definition is not loaded.")
+            }
+            return SwitchStep(definition: definition, turnOn: turnOn)
+        }
+    }
+}
+
+public struct SwitchTrust: Codable, Equatable, Sendable {
+    public private(set) var approved: [String: String] = [:]
+
+    public init() {}
+
+    public func allows(_ definition: SwitchDefinition) -> Bool {
+        approved[definition.id] == definition.digest
+    }
+
+    public mutating func approve(_ definition: SwitchDefinition) {
+        approved[definition.id] = definition.digest
+    }
+
+    public mutating func revoke(_ id: String) {
+        approved[id] = nil
+    }
+
+    public func authorize(_ steps: [SwitchStep]) throws -> [TrustedSwitch] {
+        try steps.map { step in
+            guard allows(step.definition) else { throw SwitchError.notApproved(step.definition.name) }
+            return TrustedSwitch(step)
+        }
+    }
+}
+
+public struct SwitchTrustStore: Sendable {
+    private let fileURL: URL
+
+    public init(fileURL: URL) {
+        self.fileURL = fileURL
+    }
+
+    public func load() throws -> SwitchTrust {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return SwitchTrust() }
+        return try JSONDecoder().decode(SwitchTrust.self, from: Data(contentsOf: fileURL))
+    }
+
+    public func save(_ trust: SwitchTrust) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try PrivateFile.write(try encoder.encode(trust), to: fileURL)
+    }
+}
