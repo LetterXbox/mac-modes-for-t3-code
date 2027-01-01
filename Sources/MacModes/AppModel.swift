@@ -737,6 +737,10 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func isSetupWarning(_ banner: StatusBanner) -> Bool {
+        needsAccessibility && banner == StatusBanner(AppProblem.accessibilityRequired)
+    }
+
     func refreshAccessibility() {
         let missing = profiles.contains { switches.requiresAccessibility(for: $0) }
             && !ClashMenuController.isAccessibilityTrusted()

@@ -63,12 +63,27 @@ public struct SwitchLibrary: Equatable, Sendable {
     }
 
     public func requiresAccessibility(for profile: ModeProfile) -> Bool {
-        profile.usesClashMac || profile.switches.contains { setting in
+        profile.usesClashMac || usesMenuSwitch(in: profile)
+    }
+
+    private func usesMenuSwitch(in profile: ModeProfile) -> Bool {
+        profile.switches.contains { setting in
             guard setting.state != .manual,
                   let definition = entries.first(where: { $0.id == setting.id })?.definition,
                   case .menu = definition.mechanism else { return false }
             return true
         }
+    }
+
+    public func menuAccessPurpose(for profiles: [ModeProfile]) -> String {
+        var actions: [String] = []
+        if profiles.contains(where: { $0.systemProxy != .manual }) { actions.append("System Proxy") }
+        if profiles.contains(where: { $0.enhancedMode != .manual }) { actions.append("Enhanced Mode") }
+        var purpose = actions.isEmpty ? "" : "change " + actions.joined(separator: " and ") + " in ClashMac"
+        if profiles.contains(where: usesMenuSwitch(in:)) {
+            purpose += purpose.isEmpty ? "use your configured app menus" : " and use other app menus"
+        }
+        return purpose.isEmpty ? "control app menus" : purpose
     }
 
     public func steps(for profile: ModeProfile) throws -> [SwitchStep] {

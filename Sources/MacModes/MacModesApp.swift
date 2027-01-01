@@ -209,11 +209,11 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if model.needsAccessibility {
             let setup = menu.addItem(
-                withTitle: "Set Up Accessibility…", action: #selector(openSwitchesAction(_:)), keyEquivalent: ""
+                withTitle: "Set Up Menu Access…", action: #selector(openSwitchesAction(_:)), keyEquivalent: ""
             )
             setup.target = self
         }
-        if model.needsAttention, let banner = model.statusBanner {
+        if model.needsAttention, let banner = model.statusBanner, !model.isSetupWarning(banner) {
             let alertItem = NSMenuItem(
                 title: "⚠ \(banner.text)",
                 action: #selector(openManagerAction(_:)),

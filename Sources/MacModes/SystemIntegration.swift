@@ -7,6 +7,13 @@ import ModeCore
 import ServiceManagement
 import SystemConfiguration
 
+enum MenuAccess {
+    static var pane: String {
+        if #available(macOS 27.3, *) { return "System & App Protection Override" }
+        return "Accessibility"
+    }
+}
+
 enum AppProblem: LocalizedError, Sendable {
     case message(String)
     case accessibilityRequired
@@ -15,7 +22,7 @@ enum AppProblem: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .message(let text): text
-        case .accessibilityRequired: "Allow Mac Modes in Privacy & Security → Accessibility, then retry."
+        case .accessibilityRequired: "Allow MacModes.app in Privacy & Security → \(MenuAccess.pane), then retry."
         case .uncertainDelivery(let text): text
         }
     }

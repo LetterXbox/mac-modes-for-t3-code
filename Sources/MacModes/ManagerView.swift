@@ -63,13 +63,13 @@ struct ManagerView: View {
         if let issue = model.switchTrustIssue {
             warning(issue)
         }
-        if model.needsAccessibility, model.statusBanner?.showAccessibilityAction != true {
+        if model.needsAccessibility {
+            let purpose = model.switches.menuAccessPurpose(for: model.profiles)
             bannerView(StatusBanner(
-                .warning, "To control app menus, turn on Mac Modes in Privacy & Security → Accessibility.",
-                showAccessibilityAction: true
+                .warning, "Allow Mac Modes to \(purpose).", showAccessibilityAction: true
             ), dismissible: false)
         }
-        if let banner = model.statusBanner {
+        if let banner = model.statusBanner, !model.isSetupWarning(banner) {
             bannerView(banner)
         }
     }
@@ -385,6 +385,35 @@ struct ManagerView: View {
             .clipShape(Capsule())
     }
 
+    private var menuAccessSetup: some View {
+        let app = Bundle.main.bundleURL
+        let packaged = app.pathExtension == "app"
+        let name = packaged ? app.lastPathComponent : "MacModes.app"
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("In Privacy & Security → \(MenuAccess.pane), select \(name) and approve access. If it’s missing, click + and choose it from Applications.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button("Open System Settings") { model.openAccessibilitySettings() }
+                if packaged {
+                    HStack(spacing: 4) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                            .resizable()
+                            .frame(width: 24, height: 24)
+                        Text("Drag \(name) to the list")
+                            .font(.callout)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                    .onDrag { NSItemProvider(object: app as NSURL) }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
     private func bannerView(_ banner: StatusBanner, dismissible: Bool = true) -> some View {
         let color: Color = switch banner.tone {
         case .info: .blue
@@ -408,10 +437,8 @@ struct ManagerView: View {
                     .buttonStyle(.borderless)
                 }
             }
-            if banner.showAccessibilityAction {
-                Button("Open Accessibility Settings") {
-                    model.openAccessibilitySettings()
-                }
+            if banner.showAccessibilityAction && (!dismissible || !model.needsAccessibility) {
+                menuAccessSetup
             }
         }
         .padding(8)
