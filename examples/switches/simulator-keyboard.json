@@ -1,0 +1,11 @@
+{
+  "name": "Simulator Hardware Keyboard",
+  "type": "menu",
+  "bundleID": "com.apple.iphonesimulator",
+  "location": "menuBar",
+  "path": [
+    "I/O",
+    "Keyboard",
+    "Connect Hardware Keyboard"
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "profiles": [
+    {
+      "id": "home",
+      "name": "Home",
+      "symbol": "house.fill",
+      "tailscale": "on",
+      "requiresAC": true,
+      "notify": "resume"
+    },
+    {
+      "id": "onTheGo",
+      "name": "On the Go",
+      "symbol": "figure.walk",
+      "tailscale": "off",
+      "requiresAC": false,
+      "notify": "pause"
+    }
+  ],
+  "departureMinutes": [30, 60, 120, 180]
+}

@@ -1,0 +1,35 @@
+{
+  "profiles": [
+    {
+      "id": "home",
+      "name": "Home",
+      "symbol": "house.fill",
+      "tailscale": "on",
+      "systemProxy": "off",
+      "enhancedMode": "off",
+      "requiresAC": true,
+      "notify": "resume"
+    },
+    {
+      "id": "stablePlace",
+      "name": "Stable Place",
+      "symbol": "building.2.fill",
+      "tailscale": "on",
+      "systemProxy": "off",
+      "enhancedMode": "on",
+      "requiresAC": true,
+      "notify": "resume"
+    },
+    {
+      "id": "onTheGo",
+      "name": "On the Go",
+      "symbol": "figure.walk",
+      "tailscale": "off",
+      "systemProxy": "on",
+      "enhancedMode": "off",
+      "requiresAC": false,
+      "notify": "pause"
+    }
+  ],
+  "departureMinutes": [30, 60, 120, 180]
+}

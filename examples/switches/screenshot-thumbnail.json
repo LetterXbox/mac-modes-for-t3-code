@@ -1,0 +1,34 @@
+{
+  "name": "Screenshot Thumbnail",
+  "type": "command",
+  "status": {
+    "command": [
+      "/usr/bin/defaults",
+      "read",
+      "com.apple.screencapture",
+      "show-thumbnail"
+    ],
+    "on": {
+      "output": "1"
+    },
+    "off": {
+      "output": "0"
+    }
+  },
+  "on": [
+    "/usr/bin/defaults",
+    "write",
+    "com.apple.screencapture",
+    "show-thumbnail",
+    "-bool",
+    "true"
+  ],
+  "off": [
+    "/usr/bin/defaults",
+    "write",
+    "com.apple.screencapture",
+    "show-thumbnail",
+    "-bool",
+    "false"
+  ]
+}
