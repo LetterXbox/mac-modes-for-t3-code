@@ -1,8 +1,16 @@
 # Mac Modes for T3 Code
 
-Mac Modes for T3 Code is a native macOS 15+ menu bar app for Apple Silicon (Swift 6, AppKit, and SwiftUI) that switches environment modes defined in [modes.json](modes.json). By default, modes coordinate Tailscale and AC power, and can send Pause, Resume, and departure notices to T3 Code threads over SSH. You can add [external switches](docs/switches.md) for other apps, commands, menus, and Shortcuts, or opt into built-in ClashMac controls, without rebuilding the app.
+Mac Modes is a macOS menu bar app that lets you tell T3 Code agents when your Mac is available for work.
 
-Mac Modes starts unset (`switch.2`) on launch and changes nothing until you pick a mode. It reacts to IOKit power notifications, `SCDynamicStore` network and proxy callbacks, wake events, and app launch or quit notifications, with zero idle polling timers.
+## Why I built this
+
+I run my coding agents on a Linux server. When I started shipping iOS apps, I could only afford one Mac. It was also the laptop I took with me.
+
+Every time I left home, I needed my agents to pause work that depended on the Mac while continuing everything else on Linux. When I came back, I wanted to resume that work with one click.
+
+That's why I built Mac Modes.
+
+[Download Mac Modes 1.0.0 for Apple Silicon](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.0/MacModes-1.0.0-arm64.zip) · macOS 15 or later
 
 ## Default modes
 
@@ -118,7 +126,7 @@ Mac Modes requires macOS 15 or later on Apple Silicon (`arm64`).
 
 ### Install from a release archive
 
-When a packaged `MacModes-1.0.0-arm64.zip` archive is available, unpack it and move `MacModes.app` into `/Applications`.
+Download the signed and notarized [release archive](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.0/MacModes-1.0.0-arm64.zip), unpack it and move `MacModes.app` into `/Applications`.
 
 ### Build from source on a Mac
 
