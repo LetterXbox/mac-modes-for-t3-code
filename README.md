@@ -10,7 +10,7 @@ Every time I left home, I needed my agents to pause work that depended on the Ma
 
 That's why I built Mac Modes.
 
-[Download Mac Modes 1.0.0 for Apple Silicon](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.0/MacModes-1.0.0-arm64.zip) · macOS 15 or later
+[Download Mac Modes 1.0.1 for Apple Silicon](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.1/MacModes-1.0.1-arm64.zip) · macOS 15 or later
 
 ## Default modes
 
@@ -29,7 +29,7 @@ Start from [examples/clashmac.json](examples/clashmac.json) to opt into ClashMac
 
 Click the menu bar icon (`switch.2` when unset, the active mode symbol when active, `arrow.trianglehead.2.clockwise` while switching or sending, or an orange warning triangle when state drifts) to open these controls:
 
-- **Mode header and mode items.** Show the active mode summary, configured modes with notification badges such as `Resume 1` or `Pause 1`, and **Clear Mode** when a mode is active.
+- **Mode header and mode items.** Show the active mode summary, **Set Up Accessibility…** when a configured mode needs Accessibility access, configured modes with notification badges such as `Resume 1` or `Pause 1`, and **Clear Mode** when a mode is active.
 - **Switches** submenu. Lists up to 15 switches with items needing attention first, followed by **Manage Switches…** (with a count badge when more than 15 exist) and **Refresh Status** (`⌘R`).
 - **Manage Switches…** (`⌘,`). Opens the **Mac Modes** manager window on the **Switches** tab.
 - **Threads** submenu. Lists saved threads with checkboxes and status badges (`New`, `Paused`, `Resumed`, `Leaving`, or `Check T3`), followed by **Manage Threads & Settings…**. Newly saved threads can receive Resume or Pause on first use without a prior Pause. When an active mode has pending notifications, **Send Pause (N)** or **Send Resume (N)** appears below **Threads**.
@@ -82,9 +82,10 @@ Every `modes.json` file must also follow these validation rules:
 
 Mode switches run in a fixed order to protect Pause and Resume delivery:
 
-- **Approval first.** Before changing anything, Mac Modes prompts you to review any unapproved external switch that the mode sets to `on` or `off`. Choosing **Cancel** changes nothing and sends nothing. For `resume` and `none` modes, a missing or invalid switch definition also stops the run before any change.
+- **Accessibility first.** If a mode controls ClashMac or sets a `menu` external switch to `on` or `off`, Mac Modes checks Accessibility access before changing anything, including activating the mode, sending Pause, or disconnecting Tailscale. Modes that do not need Accessibility access still run.
+- **Switch approval.** Before changing anything, Mac Modes prompts you to review any unapproved external switch that the mode sets to `on` or `off`. Choosing **Cancel** changes nothing and sends nothing. For `resume` and `none` modes, a missing or invalid switch definition also stops the run before any change.
 - **Resume or `none` modes.** Mac Modes checks AC power and Tailscale (connecting Tailscale when `on`), applies ClashMac steps if configured, runs external switches in order, activates the mode, and sends Resume for `resume` modes. Any failure before activation stops the switch before Resume runs.
-- **Pause modes.** Mac Modes checks requirements, activates the mode, sends Pause while the connection is still up, then applies ClashMac steps if configured, and then runs external switches. A ClashMac or external switch error, including an invalid definition, is reported without blocking Pause or Tailscale disconnect.
+- **Pause modes.** Mac Modes checks requirements, activates the mode, sends Pause while the connection is still up, then applies ClashMac steps if configured, and then runs external switches. Mac Modes reports other ClashMac or external switch errors, including an invalid definition, without blocking Pause or Tailscale disconnect.
 - **Tailscale `off` runs last.** Tailscale disconnects only after every Pause attempt and switch step finishes. Selecting the mode again repeats the switch.
 
 When a profile configures ClashMac, Mac Modes controls ClashMac through macOS Accessibility without reading controller API secrets. It turns one ClashMac control off before turning the other on, confirms each state change before continuing, and toggles System Proxy only when ClashMac's saved and running states match and any active proxy points at ClashMac's local ports. Proxies from other apps, PAC files, and auto-discovery are never touched.
@@ -126,7 +127,9 @@ Mac Modes requires macOS 15 or later on Apple Silicon (`arm64`).
 
 ### Install from a release archive
 
-Download the signed and notarized [release archive](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.0/MacModes-1.0.0-arm64.zip), unpack it and move `MacModes.app` into `/Applications`.
+Download the signed and notarized [release archive](https://github.com/LetterXbox/mac-modes-for-t3-code/releases/download/v1.0.1/MacModes-1.0.1-arm64.zip), unpack it, and move `MacModes.app` into `/Applications`.
+
+The built-in default modes need no Accessibility access. If a configured mode controls ClashMac or sets a `menu` external switch to `on` or `off`, Mac Modes opens the manager window at launch when Accessibility access is missing. Click **Open Accessibility Settings** and turn on **Mac Modes** in **System Settings**, **Privacy & Security**, **Accessibility**. Return to Mac Modes to clear the warning and choose your mode. You can close the manager window and use modes that do not need Accessibility access, or reopen setup from **Set Up Accessibility…** in the menu bar.
 
 ### Build from source on a Mac
 
@@ -135,7 +138,7 @@ Run the unit tests and package the app bundle on an Apple Silicon Mac with Swift
 ```bash
 swift test
 python3 -m unittest discover -s Tests/scripts
-./scripts/package-app.sh 1.0.0 8
+./scripts/package-app.sh 1.0.1 9
 ```
 
 `scripts/package-app.sh` writes `outputs/MacModes.app` and signs it with a locally installed `Developer ID Application` certificate by default so macOS keeps Accessibility permissions across rebuilds. Pass `--ad-hoc` for local unsigned testing.
@@ -149,7 +152,6 @@ T3 Code integration is optional. If you leave **SSH Target** empty, you can swit
 3. Click the menu bar icon (`switch.2`), open **Threads**, choose **Manage Threads & Settings…**, and switch to **Settings**.
 4. Under **T3 Server (SSH)**, enter **SSH Target**, optional **SSH HostName**, **Remote t3 Path** (defaults to `t3`), and **Environment ID** (recommended so Mac Modes accepts links and sends only for that T3 environment). Review **Pause Message ({mode})** and **Resume Message ({mode})**, then click **Save**.
 5. Switch to **Threads**, paste a T3 thread link (`https://.../threads/<env>/<id>`, `t3-thread://v2/<env>/<id>`, or Markdown `[Name](<link>)`), and click **Add**. Test with a non-critical thread first.
-6. If you use ClashMac or `menu` external switches, grant permission in **System Settings**, **Privacy & Security**, **Accessibility** when prompted, or click **Open Accessibility Settings** in the warning banner.
 
 Every T3 send runs through these safety guards:
 
