@@ -61,7 +61,19 @@ final class SwitchOverviewTests: XCTestCase {
         for state in [ModeProfile.Setting.on, .off] {
             mode.switches = [.init(id: "missing", state: .on), .init(id: "tool", state: state)]
             XCTAssertTrue(library.requiresAccessibility(for: mode))
+            XCTAssertEqual(library.menuAccessPurpose(for: [mode]), "use your configured app menus")
+            XCTAssertEqual(library.menuAccessPurpose(for: [.clashHome, mode]),
+                           "change System Proxy and Enhanced Mode in ClashMac and use other app menus")
         }
+    }
+
+    func testMenuAccessNamesOnlyConfiguredClashControls() {
+        var mode = ModeProfile.home
+        mode.enhancedMode = .off
+        XCTAssertEqual(SwitchLibrary().menuAccessPurpose(for: [mode]), "change Enhanced Mode in ClashMac")
+        mode.enhancedMode = .manual
+        mode.systemProxy = .off
+        XCTAssertEqual(SwitchLibrary().menuAccessPurpose(for: [mode]), "change System Proxy in ClashMac")
     }
 
     func testDefaultsShowOnlyTailscaleAndPower() {

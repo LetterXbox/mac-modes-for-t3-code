@@ -137,6 +137,25 @@ vtool -set-build-version macos "$MIN_MACOS" "$SDK_VERSION" -replace \
 mv "$WORK/MacModes.retagged" "$APP/Contents/MacOS/MacModes"
 chmod 755 "$APP/Contents/MacOS/MacModes"
 
+cp "$ROOT/docs/Sparkle-LICENSE.txt" "$APP/Contents/Resources/"
+binary="$APP/Contents/MacOS/MacModes"
+rpaths() {
+    otool -l "$binary" | awk '/cmd LC_RPATH/ { getline; getline; sub(/^ *path /, ""); sub(/ \(offset .*/, ""); print }'
+}
+paths="$(rpaths)"
+while IFS= read -r path; do
+    case "$path" in
+        /usr/lib/swift|@executable_path/../Frameworks) ;;
+        *) install_name_tool -delete_rpath "$path" "$binary" ;;
+    esac
+done <<< "$paths"
+paths="$(rpaths)"
+if ! grep -Fxq '@executable_path/../Frameworks' <<< "$paths" ||
+    grep -Fvx -e '/usr/lib/swift' -e '@executable_path/../Frameworks' <<< "$paths" >/dev/null; then
+    echo "error: unexpected runtime search paths" >&2
+    exit 1
+fi
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -154,6 +173,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+    <key>SUFeedURL</key><string>https://github.com/LetterXbox/mac-modes-for-t3-code/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>tQTfwU8Qz+e5ru1L8woDRTTOLxvBJ3kYy6qL7sVNQII=</string>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SUEnableAutomaticChecks</key><false/>
+    <key>SUAutomaticallyUpdate</key><false/>
+    <key>SUScheduledCheckInterval</key><integer>86400</integer>
     <key>LSUIElement</key><true/>
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
@@ -185,7 +211,26 @@ info_log="$WORK/signinfo.private"
     touch "$sign_log" "$verify_log" "$info_log"
 )
 
+FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$BIN_DIR/Sparkle.framework" "$FRAMEWORK"
+SPARKLE="$FRAMEWORK/Versions/B"
+test "$(plutil -extract CFBundleShortVersionString raw "$SPARKLE/Resources/Info.plist")" = "2.11.2"
+otool -L "$APP/Contents/MacOS/MacModes" | grep -F '@rpath/Sparkle.framework/Versions/B/Sparkle ' >/dev/null
+
 if [ "$AD_HOC" -eq 0 ]; then
+    for item in "$SPARKLE/XPCServices/Installer.xpc" "$SPARKLE/XPCServices/Downloader.xpc" \
+        "$SPARKLE/Autoupdate" "$SPARKLE/Updater.app" "$FRAMEWORK"; do
+        options=(--force --options runtime --timestamp)
+        if [[ "$item" == */Downloader.xpc ]]; then
+            options+=(--preserve-metadata=entitlements)
+        fi
+        if ! codesign "${options[@]}" \
+            --sign "$SIGN_IDENTITY" "$item" >>"$sign_log" 2>&1; then
+            echo "error: Sparkle signing failed for $(basename "$item")" >&2
+            exit 1
+        fi
+    done
     echo "==> Signing $APP (Developer ID + Hardened Runtime)"
     if ! codesign --force --options runtime --timestamp \
         --sign "$SIGN_IDENTITY" \

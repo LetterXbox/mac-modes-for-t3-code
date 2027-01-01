@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import ModeCore
 import SwiftUI
+import Sparkle
 
 enum ModeSymbol {
     static func resolve(_ name: String) -> String {
@@ -113,7 +114,7 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if let model, model.isSending || model.isSwitching {
+        if let model, model.busy {
             model.statusBanner = StatusBanner(.warning, "Wait for the current operation to finish before quitting.")
             openManagerWindow()
             return .terminateCancel
@@ -209,11 +210,11 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if model.needsAccessibility {
             let setup = menu.addItem(
-                withTitle: "Set Up Accessibility…", action: #selector(openSwitchesAction(_:)), keyEquivalent: ""
+                withTitle: "Set Up Menu Access…", action: #selector(openSwitchesAction(_:)), keyEquivalent: ""
             )
             setup.target = self
         }
-        if model.needsAttention, let banner = model.statusBanner {
+        if model.needsAttention, let banner = model.statusBanner, !model.isSetupWarning(banner) {
             let alertItem = NSMenuItem(
                 title: "⚠ \(banner.text)",
                 action: #selector(openManagerAction(_:)),
@@ -270,6 +271,14 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addThreadItems(to: menu, model: model)
         addDepartureItems(to: menu, model: model)
         menu.addItem(.separator())
+
+        if let updates = model.updates {
+            let check = menu.addItem(
+                withTitle: "Check for Updates…", action: #selector(checkForUpdates(_:)), keyEquivalent: ""
+            )
+            check.target = self
+            check.isEnabled = !model.busy && updates.updater.canCheckForUpdates
+        }
 
         let quitItem = NSMenuItem(
             title: "Quit Mac Modes",
@@ -538,6 +547,12 @@ final class MacModesDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openThreadsAction(_ sender: AnyObject?) {
         openManagerWindow(.threads)
+    }
+
+    @objc private func checkForUpdates(_ sender: AnyObject?) {
+        guard let model, !model.busy, let updates = model.updates, updates.updater.canCheckForUpdates else { return }
+        NSApp.activate()
+        updates.checkForUpdates(sender)
     }
 
     @objc private func quitAction(_ sender: AnyObject?) {
