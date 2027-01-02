@@ -8,6 +8,7 @@ struct ManagerView: View {
     @State private var linkInput = ""
     @State private var draftSettings = ConnectionSettings()
     @State private var switchQuery = ""
+    @State private var selectedOrderModeID: String?
 
     private var isBusy: Bool {
         model.isSwitching || model.isSending
@@ -29,6 +30,7 @@ struct ManagerView: View {
 
             switch model.managerTab {
             case .switches: switchesPane
+            case .order: orderPane
             case .threads: Form { threadsSection }.formStyle(.grouped)
             case .settings:
                 Form {
@@ -123,6 +125,158 @@ struct ManagerView: View {
                         .foregroundStyle(.secondary)
                 }
             }
+        }
+    }
+
+    private var selectedOrderProfile: ModeProfile? {
+        if let id = selectedOrderModeID, let match = model.profiles.first(where: { $0.id == id }) {
+            return match
+        }
+        return model.activeMode ?? model.profiles.first
+    }
+
+    private var orderPane: some View {
+        let profile = selectedOrderProfile
+        let actions = profile?.resolvedOrder ?? []
+        let disabled = isBusy || model.isAddingThread || model.configurationIssue != nil
+
+        return VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Picker("Mode", selection: Binding(
+                        get: { profile?.id ?? "" },
+                        set: { selectedOrderModeID = $0 }
+                    )) {
+                        ForEach(model.profiles) { mode in
+                            Label(mode.name, systemImage: ModeSymbol.resolve(mode.symbol))
+                                .tag(mode.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(model.profiles.isEmpty)
+
+                    Spacer(minLength: 0)
+
+                    if let profile, profile.hasCustomOrder {
+                        Button("Reset") {
+                            model.resetOrder(for: profile.id)
+                        }
+                        .disabled(disabled)
+                    }
+                }
+
+                if let profile {
+                    ForEach(profile.orderWarnings, id: \.self) { text in
+                        warning(text)
+                    }
+                }
+            }
+            .padding([.horizontal, .bottom], 12)
+
+            List {
+                if let profile {
+                    ForEach(actions) { action in
+                        let index = actions.firstIndex(of: action) ?? 0
+                        orderRow(action, index: index, total: actions.count, in: profile, disabled: disabled)
+                    }
+                    .onMove { source, destination in
+                        guard !disabled else { return }
+                        var updated = actions
+                        updated.move(fromOffsets: source, toOffset: destination)
+                        model.updateOrder(updated, for: profile.id)
+                    }
+                    .moveDisabled(disabled)
+                }
+            }
+            .overlay {
+                if actions.isEmpty {
+                    Text(profile == nil ? "No modes configured" : "No actions in this mode")
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func orderRow(
+        _ action: ModeAction, index: Int, total: Int, in profile: ModeProfile, disabled: Bool
+    ) -> some View {
+        let info = actionInfo(action, in: profile)
+        return HStack(spacing: 8) {
+            Text("\(index + 1)")
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 20, alignment: .trailing)
+
+            Image(systemName: info.symbol)
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+
+            Text(info.name)
+                .lineLimit(1)
+
+            Spacer(minLength: 6)
+
+            Text(info.target)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            HStack(spacing: 2) {
+                Button {
+                    moveAction(in: profile, from: index, to: index - 1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                }
+                .buttonStyle(.borderless)
+                .disabled(disabled || index == 0)
+                .accessibilityLabel("Move \(info.name) up")
+
+                Button {
+                    moveAction(in: profile, from: index, to: index + 1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .buttonStyle(.borderless)
+                .disabled(disabled || index == total - 1)
+                .accessibilityLabel("Move \(info.name) down")
+            }
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func moveAction(in profile: ModeProfile, from source: Int, to destination: Int) {
+        var updated = profile.resolvedOrder
+        guard updated.indices.contains(source), updated.indices.contains(destination) else { return }
+        updated.swapAt(source, destination)
+        model.updateOrder(updated, for: profile.id)
+    }
+
+    private func actionInfo(
+        _ action: ModeAction, in profile: ModeProfile
+    ) -> (name: String, target: String, symbol: String) {
+        switch action {
+        case .tailscale:
+            return ("Tailscale", profile.tailscale == .on ? "On" : "Off", "network")
+        case .clashMac:
+            var parts: [String] = []
+            if let proxy = profile.systemProxy.target {
+                parts.append("Proxy \(proxy ? "On" : "Off")")
+            }
+            if let enhanced = profile.enhancedMode.target {
+                parts.append("Enhanced \(enhanced ? "On" : "Off")")
+            }
+            return ("ClashMac", parts.joined(separator: ", "), "shield.lefthalf.filled")
+        case .notify:
+            let isPause = profile.notify == .pause
+            return ("T3 Threads", isPause ? "Pause" : "Resume", isPause ? "pause.circle" : "play.circle")
+        case .externalSwitch(let id):
+            let entry = model.switches.entries.first { $0.id == id }
+            let name = entry?.definition?.name ?? id
+            let setting = profile.switches.first { $0.id == id }
+            let target = setting?.state == .on ? "On" : "Off"
+            return (name, target, "switch.2")
         }
     }
 

@@ -1,9 +1,13 @@
 import CryptoKit
 import Foundation
 
-public struct SwitchSetting: Decodable, Equatable, Identifiable, Sendable {
+public struct SwitchSetting: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let state: ModeProfile.Setting
+
+    private enum CodingKeys: String, CodingKey {
+        case id, state
+    }
 
     public init(id: String, state: ModeProfile.Setting) {
         self.id = id
@@ -14,6 +18,12 @@ public struct SwitchSetting: Decodable, Equatable, Identifiable, Sendable {
         let values = try decoder.container(allowing: ["id", "state"])
         id = try values.decode(String.self, forKey: "id")
         state = try values.decode(ModeProfile.Setting.self, forKey: "state")
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(state, forKey: .state)
     }
 }
 

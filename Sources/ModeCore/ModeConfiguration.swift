@@ -18,17 +18,22 @@ public struct ModeConfiguration: Equatable, Sendable {
     private static let profileKeys: Set<String> = [
         "id", "name", "symbol", "tailscale", "requiresAC", "notify",
     ]
-    private static let optionalProfileKeys: Set<String> = ["systemProxy", "enhancedMode", "switches"]
+    private static let optionalProfileKeys: Set<String> = ["systemProxy", "enhancedMode", "switches", "order"]
 
     public let profiles: [ModeProfile]
     public let departureMinutes: [Int]
+
+    public init(profiles: [ModeProfile], departureMinutes: [Int]) {
+        self.profiles = profiles
+        self.departureMinutes = departureMinutes
+    }
 
     public static let defaults = ModeConfiguration(
         profiles: [.home, .onTheGo],
         departureMinutes: [30, 60, 120, 180]
     )
 
-    private struct ProfileFile: Decodable {
+    private struct ProfileFile: Codable {
         let profiles: [ModeProfile]
         let departureMinutes: [Int]?
     }
@@ -70,6 +75,37 @@ public struct ModeConfiguration: Equatable, Sendable {
         profiles.first { $0.behavesLike(current) }
     }
 
+    public func validate() throws {
+        guard (1...Self.maxProfiles).contains(profiles.count) else {
+            throw ConfigurationError("Use 1–\(Self.maxProfiles) profiles.")
+        }
+        guard Set(profiles.map(\.id)).count == profiles.count else {
+            throw ConfigurationError("Profile ids must be unique.")
+        }
+        guard Set(profiles.map(\.name)).count == profiles.count else {
+            throw ConfigurationError("Profile names must be unique.")
+        }
+        for (index, profile) in profiles.enumerated() {
+            if let issue = Self.issue(in: profile) {
+                throw ConfigurationError("profiles[\(index)]: \(issue)")
+            }
+        }
+        guard (1...10).contains(departureMinutes.count),
+              Set(departureMinutes).count == departureMinutes.count,
+              departureMinutes.allSatisfy({ (1...1440).contains($0) }) else {
+            throw ConfigurationError("departureMinutes needs 1–10 unique whole minutes from 1 to 1440.")
+        }
+    }
+
+    public func encodedData() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        var data = try encoder.encode(ProfileFile(profiles: profiles, departureMinutes: departureMinutes))
+        data.append(0x0A)
+        return data
+    }
+
     static func read(_ url: URL) throws -> ModeConfiguration {
         let data: Data
         do {
@@ -88,24 +124,12 @@ public struct ModeConfiguration: Equatable, Sendable {
             }
         }
         let file = try JSONDecoder().decode(ProfileFile.self, from: data)
-        guard (1...maxProfiles).contains(file.profiles.count) else {
-            throw ConfigurationError("Use 1–\(maxProfiles) profiles.")
-        }
-        guard Set(file.profiles.map(\.id)).count == file.profiles.count else {
-            throw ConfigurationError("Profile ids must be unique.")
-        }
-        guard Set(file.profiles.map(\.name)).count == file.profiles.count else {
-            throw ConfigurationError("Profile names must be unique.")
-        }
-        for (index, profile) in file.profiles.enumerated() {
-            if let issue = issue(in: profile) {
-                throw ConfigurationError("profiles[\(index)]: \(issue)")
-            }
-        }
-        return ModeConfiguration(
+        let configuration = ModeConfiguration(
             profiles: file.profiles,
             departureMinutes: try checkedMinutes(file.departureMinutes, fields: fields)
         )
+        try configuration.validate()
+        return configuration
     }
 
     private static func parseLegacy(_ data: Data, fields: [String: Any]) throws -> ModeConfiguration {
@@ -151,6 +175,12 @@ public struct ModeConfiguration: Equatable, Sendable {
                   $0.range(of: SwitchDefinition.idPattern, options: .regularExpression) != nil
               }) else {
             return "switches needs up to \(maxSwitches) unique ids of lowercase letters, digits or -."
+        }
+        if let order = profile.order {
+            let expected = Set(profile.defaultOrder)
+            guard order.count == Set(order).count, Set(order) == expected else {
+                return "order must list each configured action once."
+            }
         }
         return nil
     }
@@ -211,5 +241,25 @@ public struct ModeConfigurationStore: Sendable {
         } catch {
             return (lastValid, error.localizedDescription)
         }
+    }
+
+    public mutating func save(_ configuration: ModeConfiguration, expected: ModeConfiguration? = nil) throws {
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+           attributes[.type] as? FileAttributeType == .typeSymbolicLink {
+            throw ConfigurationError("modes.json must be a regular file.")
+        }
+        let current: ModeConfiguration
+        do {
+            current = try ModeConfiguration.read(url)
+        } catch {
+            throw ConfigurationError("modes.json changed on disk. Fix it before saving.")
+        }
+        if let expected, current != expected {
+            throw ConfigurationError("modes.json changed on disk. Review the latest modes and try again.")
+        }
+        let data = try configuration.encodedData()
+        _ = try ModeConfiguration.parse(data)
+        try PrivateFile.write(data, to: url)
+        lastValid = configuration
     }
 }

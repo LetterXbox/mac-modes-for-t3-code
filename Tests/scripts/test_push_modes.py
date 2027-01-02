@@ -146,5 +146,43 @@ class PushModesTests(unittest.TestCase):
             push_modes.push("mac", settings, switches)
 
 
+    def test_order_warnings_warn_without_failing_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "modes.json"
+            settings = {
+                "profiles": [
+                    {
+                        "id": "home",
+                        "name": "Home",
+                        "symbol": "house.fill",
+                        "tailscale": "on",
+                        "requiresAC": True,
+                        "notify": "resume",
+                        "order": ["notify", "tailscale"],
+                    },
+                    {
+                        "id": "onTheGo",
+                        "name": "On the Go",
+                        "symbol": "figure.walk",
+                        "tailscale": "off",
+                        "systemProxy": "on",
+                        "enhancedMode": "off",
+                        "requiresAC": False,
+                        "notify": "pause",
+                        "order": ["tailscale", "notify", "clashMac"],
+                    },
+                ]
+            }
+            path.write_text(json.dumps(settings), encoding="utf8")
+            result = self.check("--check", str(path))
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("Resume runs before Tailscale connects", result.stderr)
+            self.assertIn("Pause runs after Tailscale disconnects", result.stderr)
+
+            safe_result = self.check("--check", str(EXAMPLES.parent / "clashmac.json"))
+            self.assertEqual(safe_result.returncode, 0)
+            self.assertEqual(safe_result.stderr, "")
+
+
 if __name__ == "__main__":
     unittest.main()

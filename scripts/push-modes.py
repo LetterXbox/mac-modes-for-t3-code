@@ -4,6 +4,7 @@ import io
 import json
 import re
 import subprocess
+import sys
 import tarfile
 import unicodedata
 from pathlib import Path
@@ -173,8 +174,68 @@ def validate_switch(definition):
             raise ValueError("status.on and status.off must differ")
 
 
+def default_order(profile):
+    actions = []
+    if profile["tailscale"] == "on":
+        actions.append("tailscale")
+    if profile["notify"] == "pause":
+        actions.append("notify")
+    for setting in profile.get("switches", []):
+        if setting["state"] != "manual":
+            actions.append(f"switch:{setting['id']}")
+    if profile["notify"] == "resume":
+        actions.append("notify")
+    if profile["tailscale"] == "off":
+        actions.append("tailscale")
+    if profile.get("systemProxy", "manual") != "manual" or profile.get("enhancedMode", "manual") != "manual":
+        actions.append("clashMac")
+    return actions
+
+
+def check_order(order, profile, path):
+    if not isinstance(order, list):
+        raise ValueError(f"{path} must be a list of action names")
+    for index, entry in enumerate(order):
+        if not isinstance(entry, str):
+            raise ValueError(f"{path}[{index}] must be an action name")
+        if entry in ("tailscale", "clashMac", "notify"):
+            continue
+        if not entry.startswith("switch:") or not SWITCH_ID.fullmatch(entry[len("switch:"):]):
+            raise ValueError(f"{path}[{index}] is not a supported action name")
+    expected = default_order(profile)
+    if len(set(order)) != len(order) or set(order) != set(expected):
+        raise ValueError(f"{path} must list each configured action once")
+
+
+def order_warnings(settings):
+    if not isinstance(settings, dict) or "profiles" not in settings:
+        return []
+    warnings = []
+    for profile in settings["profiles"]:
+        actions = profile.get("order")
+        if actions is None:
+            actions = default_order(profile)
+        if "notify" not in actions or "tailscale" not in actions:
+            continue
+        notify_index = actions.index("notify")
+        tailscale_index = actions.index("tailscale")
+        if profile["notify"] == "pause" and profile["tailscale"] == "off" and tailscale_index < notify_index:
+            warnings.append(
+                f"{profile['name']}: Pause runs after Tailscale disconnects. T3 messages may fail to send."
+            )
+        elif profile["notify"] == "resume" and profile["tailscale"] == "on" and notify_index < tailscale_index:
+            warnings.append(
+                f"{profile['name']}: Resume runs before Tailscale connects. T3 messages will fail if Tailscale is off."
+            )
+        elif profile["notify"] == "pause" and profile["tailscale"] == "on" and notify_index < tailscale_index:
+            warnings.append(
+                f"{profile['name']}: Pause runs before Tailscale connects. T3 messages may fail if Tailscale is off."
+            )
+    return warnings
+
+
 def check_profile(profile, path):
-    check_keys(profile, PROFILE_KEYS, CLASHMAC_KEYS | {"switches"}, path)
+    check_keys(profile, PROFILE_KEYS, CLASHMAC_KEYS | {"switches", "order"}, path)
     for key, options in CHOICES.items():
         if key in profile:
             check_choice(profile[key], options, f"{path}.{key}")
@@ -192,6 +253,8 @@ def check_profile(profile, path):
     if profile["notify"] == "resume" and (not profile["requiresAC"] or profile["tailscale"] == "off"):
         raise ValueError(f"{path}: notify resume needs requiresAC true and tailscale on or manual")
     check_switch_settings(profile.get("switches", []), f"{path}.switches")
+    if "order" in profile:
+        check_order(profile["order"], profile, f"{path}.order")
 
 
 def validate(settings):
@@ -311,6 +374,8 @@ def main():
             check_unused_switches(path, switches)
     except (OSError, ValueError) as error:
         parser.error(f"{path}: {error}")
+    for warning in order_warnings(settings):
+        print(f"Warning: {warning}", file=sys.stderr)
     if args.check is not None:
         print(f"{path} is valid")
     else:

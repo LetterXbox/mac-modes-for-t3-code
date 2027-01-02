@@ -9,16 +9,23 @@ enum ExternalSwitcher {
     }
 
     static func apply(
-        _ items: [TrustedSwitch], for profile: ModeProfile, clashMac: Bool, recorder: SwitchRecorder
+        _ items: [TrustedSwitch],
+        for profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition>,
+        clashMac: Bool,
+        recorder: SwitchRecorder
     ) throws -> EnvironmentStatus {
+        let preConditions = conditions.intersection([.power, .tailscale])
         try SwitchRunner.apply(items, driver: recorder) {
-            guard profile.meetsRequirements(SystemProbe.read(clashMac: false)) else {
+            guard profile.ready(SystemProbe.read(clashMac: false), checking: preConditions) else {
                 throw AppProblem.message("Power or network state changed before switching. Check status and retry.")
             }
         }
         let status = SystemProbe.read(clashMac: clashMac)
-        guard profile.notify == .pause || profile.ready(status) else {
-            let controls = profile.usesClashMac ? "power, Tailscale or ClashMac" : "power or Tailscale"
+        guard profile.notify == .pause || profile.ready(status, checking: conditions) else {
+            let checksClash = profile.usesClashMac
+                && (conditions.contains(.systemProxy) || conditions.contains(.enhancedMode))
+            let controls = checksClash ? "power, Tailscale or ClashMac" : "power or Tailscale"
             throw AppProblem.message("An external switch changed \(controls). Check them and retry.")
         }
         return status

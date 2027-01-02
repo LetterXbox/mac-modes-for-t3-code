@@ -18,7 +18,14 @@
     "legacy": {"home": "on", "stablePlace": "on", "onTheGo": "off"},
     "legacy manual with minutes": {"home": "manual", "stablePlace": "manual", "onTheGo": "manual", "departureMinutes": [5]},
     "switches": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "music", "state": "on"}, {"id": "vpn", "state": "off"}, {"id": "focus", "state": "manual"}]}]},
-    "no switches": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": []}]}
+    "no switches": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": []}]},
+    "order clashMac last resume": {"profiles": [{"id": "stable", "name": "Stable", "symbol": "building.2.fill", "tailscale": "on", "systemProxy": "off", "enhancedMode": "on", "requiresAC": true, "notify": "resume", "order": ["tailscale", "notify", "clashMac"]}]},
+    "order clashMac last pause": {"profiles": [{"id": "go", "name": "Go", "symbol": "figure.walk", "tailscale": "off", "systemProxy": "on", "enhancedMode": "off", "requiresAC": false, "notify": "pause", "order": ["notify", "tailscale", "clashMac"]}]},
+    "order interleaved switches": {"profiles": [{"id": "work", "name": "Work", "symbol": "laptopcomputer", "tailscale": "on", "systemProxy": "off", "enhancedMode": "off", "requiresAC": true, "notify": "resume", "switches": [{"id": "music", "state": "off"}, {"id": "focus", "state": "on"}, {"id": "ignored", "state": "manual"}], "order": ["switch:music", "tailscale", "notify", "switch:focus", "clashMac"]}]},
+    "order tailscale off before pause": {"profiles": [{"id": "go", "name": "Go", "symbol": "figure.walk", "tailscale": "off", "requiresAC": false, "notify": "pause", "order": ["tailscale", "notify"]}]},
+    "order resume before tailscale on": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": ["notify", "tailscale"]}]},
+    "order empty for all manual": {"profiles": [{"id": "quiet", "name": "Quiet", "symbol": "moon.fill", "tailscale": "manual", "requiresAC": false, "notify": "none", "order": []}]},
+    "order switch named notify and tailscale": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "switches": [{"id": "notify", "state": "on"}, {"id": "tailscale", "state": "off"}], "order": ["tailscale", "switch:tailscale", "notify", "switch:notify"]}]}
   },
   "invalid": {
     "empty object": {},
@@ -86,6 +93,18 @@
     "switch path": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "../music", "state": "on"}]}]},
     "uppercase switch": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "Music", "state": "on"}]}]},
     "thirteen switches": {"profiles": [{"id": "night", "name": "Night", "symbol": "moon.fill", "tailscale": "manual", "systemProxy": "manual", "enhancedMode": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "s0", "state": "on"}, {"id": "s1", "state": "on"}, {"id": "s2", "state": "on"}, {"id": "s3", "state": "on"}, {"id": "s4", "state": "on"}, {"id": "s5", "state": "on"}, {"id": "s6", "state": "on"}, {"id": "s7", "state": "on"}, {"id": "s8", "state": "on"}, {"id": "s9", "state": "on"}, {"id": "s10", "state": "on"}, {"id": "s11", "state": "on"}, {"id": "s12", "state": "on"}]}]},
-    "legacy switches": {"home": "on", "stablePlace": "on", "onTheGo": "off", "switches": []}
+    "legacy switches": {"home": "on", "stablePlace": "on", "onTheGo": "off", "switches": []},
+    "null order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": null}]},
+    "string order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": "tailscale"}]},
+    "numeric order item": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": [1]}]},
+    "unknown order action": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": ["tailscale", "notify", "power"]}]},
+    "bare switch id in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "music", "state": "on"}], "order": ["music"]}]},
+    "duplicate order action": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": ["tailscale", "tailscale", "notify"]}]},
+    "missing action in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "systemProxy": "off", "enhancedMode": "off", "requiresAC": true, "notify": "resume", "order": ["tailscale", "notify"]}]},
+    "extra clashMac in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "on", "requiresAC": true, "notify": "resume", "order": ["tailscale", "notify", "clashMac"]}]},
+    "manual switch in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "manual", "requiresAC": false, "notify": "none", "switches": [{"id": "music", "state": "manual"}], "order": ["switch:music"]}]},
+    "unknown switch in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "manual", "requiresAC": false, "notify": "none", "order": ["switch:music"]}]},
+    "invalid switch id in order": {"profiles": [{"id": "home", "name": "Home", "symbol": "house.fill", "tailscale": "manual", "requiresAC": false, "notify": "none", "order": ["switch:Music"]}]},
+    "legacy order": {"home": "on", "stablePlace": "on", "onTheGo": "off", "order": ["tailscale"]}
   }
 }
