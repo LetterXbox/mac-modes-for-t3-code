@@ -326,7 +326,11 @@ enum ClashMenuController {
         }
     }
 
-    static func press(_ step: ClashStep, for profile: ModeProfile) throws {
+    static func press(
+        _ step: ClashStep,
+        for profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition> = [.power, .tailscale]
+    ) throws {
         guard AXIsProcessTrusted() else {
             throw AppProblem.accessibilityRequired
         }
@@ -393,7 +397,7 @@ enum ClashMenuController {
         }
 
         let freshStatus = SystemProbe.read(clashMac: true)
-        guard step.canPress(in: freshStatus, for: profile) else {
+        guard step.canPress(in: freshStatus, for: profile, checking: conditions) else {
             throw AppProblem.message("Power or network state changed before toggling. Check status and retry.")
         }
 
@@ -413,13 +417,18 @@ enum ModeSwitcher {
 
     static func prepare(_ profile: ModeProfile, clashMac: Bool) throws -> EnvironmentStatus {
         try verifyPower(for: profile)
+        let status = SystemProbe.read(clashMac: clashMac)
+        if profile.needsTailscale && profile.tailscale != .on, !status.tailscaleConnected {
+            throw AppProblem.message("Connect Tailscale from its menu bar icon, then retry.")
+        }
+        return status
+    }
+
+    static func connectTailscale(_ profile: ModeProfile, clashMac: Bool) throws -> EnvironmentStatus {
+        try verifyPower(for: profile)
         let tailscale = TailscaleProbe.probe()
         var status = SystemProbe.read(clashMac: clashMac, tailscaleConnected: tailscale.connected)
-        if profile.notify != .pause {
-            _ = try profile.clashSteps(from: status)
-        }
-
-        if !status.tailscaleConnected && profile.tailscale == .on {
+        if !status.tailscaleConnected {
             for cli in TailscaleProbe.connectCandidates(authoritativeCLI: tailscale.authoritativeCLI) {
                 try verifyPower(for: profile)
                 guard (try? ProcessRunner.run(cli, arguments: ["up", "--timeout=8s"], timeout: 12)) != nil else {
@@ -434,24 +443,32 @@ enum ModeSwitcher {
             }
         }
         try verifyPower(for: profile)
-        guard !profile.needsTailscale || status.tailscaleConnected else {
+        guard status.tailscaleConnected else {
             throw AppProblem.message("Connect Tailscale from its menu bar icon, then retry.")
         }
         return status
     }
 
-    static func switchClash(_ profile: ModeProfile) throws -> EnvironmentStatus {
-        for step in try profile.clashSteps(from: SystemProbe.read(clashMac: true)) {
-            try ClashMenuController.press(step, for: profile)
+    static func switchClash(
+        _ profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition>
+    ) throws -> EnvironmentStatus {
+        let status = SystemProbe.read(clashMac: true)
+        guard profile.ready(status, checking: conditions.intersection([.power, .tailscale])) else {
+            throw AppProblem.message("Power or network state changed before toggling. Check status and retry.")
+        }
+        for step in try profile.clashSteps(from: status) {
+            try ClashMenuController.press(step, for: profile, checking: conditions)
             let state = step.turnOn ? "on" : "off"
             _ = try waitForStatus(
                 "Couldn’t confirm \(step.control.rawValue) is \(state). Check ClashMac.",
                 until: step.isComplete
             )
         }
+        let required = conditions.union([.systemProxy, .enhancedMode])
         return try waitForStatus(
             "Couldn’t verify \(profile.name). Check power, Tailscale and ClashMac.",
-            until: profile.ready
+            until: { profile.ready($0, checking: required) }
         )
     }
 
@@ -488,16 +505,30 @@ enum T3Messenger {
         }
     }
 
+    private static func verifyReady(
+        _ profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition>
+    ) throws {
+        let probeClash = profile.usesClashMac
+            && (conditions.contains(.systemProxy) || conditions.contains(.enhancedMode))
+        let status = SystemProbe.read(clashMac: probeClash)
+        guard profile.ready(status, checking: conditions) else {
+            if conditions.contains(.tailscale), profile.needsTailscale, !status.tailscaleConnected {
+                throw AppProblem.message("Tailscale isn’t connected. Nothing sent.")
+            }
+            throw AppProblem.message("Power or network changed before sending. Nothing sent.")
+        }
+    }
+
     static func preflight(
         _ recipient: Recipient,
         resuming profile: ModeProfile?,
+        checking conditions: Set<ModeProfile.Condition> = ModeProfile.allConditions,
         settings: ConnectionSettings
     ) throws -> Recipient.ThreadInspection {
         try verifyAllowedEnvironment(recipient, settings: settings)
         if let profile {
-            guard profile.ready(SystemProbe.read(clashMac: profile.usesClashMac)) else {
-                throw AppProblem.message("Power or network changed before sending. Nothing sent.")
-            }
+            try verifyReady(profile, checking: conditions)
         }
         let inspection = try inspect(recipient, settings: settings)
         if let reason = inspection.blockReason {
@@ -511,11 +542,12 @@ enum T3Messenger {
         before deadline: Date?,
         to recipient: Recipient,
         resuming profile: ModeProfile?,
+        checking conditions: Set<ModeProfile.Condition> = ModeProfile.allConditions,
         settings: ConnectionSettings
     ) throws -> Recipient.SendVerification {
         try verifyAllowedEnvironment(recipient, settings: settings)
-        if let profile, !profile.ready(SystemProbe.read(clashMac: profile.usesClashMac)) {
-            throw AppProblem.message("Power or network changed before sending. Nothing sent.")
+        if let profile {
+            try verifyReady(profile, checking: conditions)
         }
         let args = try settings.sshSendArguments(threadID: recipient.threadID)
         if let deadline, deadline <= Date() {

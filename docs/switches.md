@@ -22,6 +22,14 @@ List the switches a profile uses, in the order they should run:
 
 `id` is the file name without `.json`: lowercase letters, digits and `-`. `state` is `on`, `off` or `manual` (leave alone). A profile can use up to 12.
 
+To control the order of external switches relative to Tailscale, T3 notifications, and ClashMac, add an optional `order` list to the profile (or drag steps in the **Order** tab of the manager window, which saves directly to `modes.json`):
+
+```json
+"order": ["tailscale", "switch:music", "notify", "switch:work-focus", "clashMac"]
+```
+
+When `order` is present, it must list every configured (non-`manual` / non-`none`) action in that profile once using `"tailscale"`, `"clashMac"`, `"notify"`, and `"switch:<id>"`. When omitted, ClashMac runs last by default.
+
 ## Add a switch
 
 1. Write `switches/<id>.json`, starting from one of the [examples](../examples/switches).
@@ -41,7 +49,7 @@ To remove one, take it out of every profile, push, choose **Revoke Approval** fr
 
 Prefer them in this order: an official command, a Shortcut, then a menu item. Menu items depend on the app’s language and layout.
 
-Keep Tailscale and ClashMac on their built-in settings. Files that name them are refused, because their order protects Pause and Resume.
+Keep Tailscale and ClashMac on their built-in settings. Files that name them are refused; use `order` (or the **Order** tab) to control when they run.
 
 Every file needs `name` and `type`. The optional `timeoutSeconds`, 1–60 and 10 by default, limits each command and the wait for the new state. Unknown keys are rejected.
 

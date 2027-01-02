@@ -86,14 +86,20 @@ public struct SwitchLibrary: Equatable, Sendable {
         return purpose.isEmpty ? "control app menus" : purpose
     }
 
+    public func step(for id: String, in profile: ModeProfile) throws -> SwitchStep? {
+        guard let setting = profile.switches.first(where: { $0.id == id }),
+              let turnOn = setting.state.target else { return nil }
+        let entry = entries.first { $0.id == id }
+        guard let definition = entry?.definition else {
+            throw SwitchError.unavailable(id: id, issue: entry?.issue ?? "Its definition is not loaded.")
+        }
+        return SwitchStep(definition: definition, turnOn: turnOn)
+    }
+
     public func steps(for profile: ModeProfile) throws -> [SwitchStep] {
-        try profile.switches.compactMap { setting in
-            guard let turnOn = setting.state.target else { return nil }
-            let entry = entries.first { $0.id == setting.id }
-            guard let definition = entry?.definition else {
-                throw SwitchError.unavailable(id: setting.id, issue: entry?.issue ?? "Its definition is not loaded.")
-            }
-            return SwitchStep(definition: definition, turnOn: turnOn)
+        try profile.resolvedOrder.compactMap { action in
+            guard case .externalSwitch(let id) = action else { return nil }
+            return try step(for: id, in: profile)
         }
     }
 }

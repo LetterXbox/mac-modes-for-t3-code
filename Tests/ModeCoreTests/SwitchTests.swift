@@ -89,6 +89,12 @@ final class SwitchTests: XCTestCase {
         XCTAssertEqual(steps.map(\.definition.id), ["music", "screenshot-thumbnail", "work-focus"])
         XCTAssertEqual(steps.map(\.turnOn), [false, false, true])
         XCTAssertThrowsError(try SwitchTrust().authorize(steps))
+
+        var reordered = focus
+        reordered.order = [.externalSwitch("work-focus"), .externalSwitch("music"), .externalSwitch("screenshot-thumbnail")]
+        let reorderedSteps = try library.steps(for: reordered)
+        XCTAssertEqual(reorderedSteps.map(\.definition.id), ["work-focus", "music", "screenshot-thumbnail"])
+        XCTAssertEqual(reorderedSteps.map(\.turnOn), [true, false, false])
     }
 
     func testMissingAndInvalidDefinitionsNeverReuseEarlierOnes() throws {

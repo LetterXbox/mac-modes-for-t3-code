@@ -21,8 +21,14 @@ public struct ClashStep: Equatable, Sendable {
         }
     }
 
-    public func canPress(in status: EnvironmentStatus, for profile: ModeProfile) -> Bool {
-        guard profile.meetsRequirements(status) else { return false }
+    public func canPress(
+        in status: EnvironmentStatus,
+        for profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition> = [.power, .tailscale]
+    ) -> Bool {
+        guard profile.drift(status, checking: conditions.intersection([.power, .tailscale])).isEmpty else {
+            return false
+        }
         switch control {
         case .systemProxy:
             return status.systemProxy == (turnOn ? .off : .clashMac)

@@ -24,8 +24,53 @@ public enum DeliveryState: String, Codable, Equatable, Sendable {
     case uncertain
 }
 
-public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
-    public enum Setting: String, Decodable, Sendable {
+public enum ModeAction: Hashable, Codable, Identifiable, Sendable {
+    case tailscale
+    case clashMac
+    case notify
+    case externalSwitch(String)
+
+    public var id: String { token }
+
+    public var token: String {
+        switch self {
+        case .tailscale: "tailscale"
+        case .clashMac: "clashMac"
+        case .notify: "notify"
+        case .externalSwitch(let id): "switch:\(id)"
+        }
+    }
+
+    public init?(token: String) {
+        switch token {
+        case "tailscale": self = .tailscale
+        case "clashMac": self = .clashMac
+        case "notify": self = .notify
+        default:
+            guard token.hasPrefix("switch:") else { return nil }
+            let id = String(token.dropFirst("switch:".count))
+            guard id.range(of: SwitchDefinition.idPattern, options: .regularExpression) != nil else { return nil }
+            self = .externalSwitch(id)
+        }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let action = ModeAction(token: raw) else {
+            throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unsupported action \(raw).")
+        }
+        self = action
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(token)
+    }
+}
+
+public struct ModeProfile: Codable, Identifiable, Equatable, Sendable {
+    public enum Setting: String, Codable, Sendable {
         case on, off, manual
 
         public var target: Bool? {
@@ -37,17 +82,25 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
         }
     }
 
-    public enum Notify: String, Decodable, Sendable {
+    public enum Notify: String, Codable, Sendable {
         case pause, resume, none
     }
 
-    public enum Condition: Equatable, Sendable {
+    public enum Condition: Hashable, Sendable {
         case power, tailscale, systemProxy, enhancedMode
     }
 
-    public enum EntryStep: Equatable, Sendable {
-        case prepare, switchClash, switchExternal, activate, notify, disconnectTailscale
+    public enum EntryStep: Hashable, Sendable {
+        case prepare
+        case connectTailscale
+        case disconnectTailscale
+        case switchClash
+        case switchExternal(String)
+        case activate
+        case notify
     }
+
+    public static let allConditions: Set<Condition> = [.power, .tailscale, .systemProxy, .enhancedMode]
 
     public let id: String
     public var name: String
@@ -58,9 +111,10 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
     public var requiresAC: Bool
     public var notify: Notify
     public var switches: [SwitchSetting]
+    public var order: [ModeAction]?
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, symbol, tailscale, systemProxy, enhancedMode, requiresAC, notify, switches
+        case id, name, symbol, tailscale, systemProxy, enhancedMode, requiresAC, notify, switches, order
     }
 
     public init(
@@ -72,7 +126,8 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
         enhancedMode: Setting = .manual,
         requiresAC: Bool,
         notify: Notify,
-        switches: [SwitchSetting] = []
+        switches: [SwitchSetting] = [],
+        order: [ModeAction]? = nil
     ) {
         self.id = id
         self.name = name
@@ -83,6 +138,7 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
         self.requiresAC = requiresAC
         self.notify = notify
         self.switches = switches
+        self.order = order
     }
 
     public init(from decoder: Decoder) throws {
@@ -96,6 +152,21 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
         requiresAC = try values.decode(Bool.self, forKey: .requiresAC)
         notify = try values.decode(Notify.self, forKey: .notify)
         switches = try values.contains(.switches) ? values.decode([SwitchSetting].self, forKey: .switches) : []
+        order = try values.contains(.order) ? values.decode([ModeAction].self, forKey: .order) : nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(symbol, forKey: .symbol)
+        try values.encode(tailscale, forKey: .tailscale)
+        if systemProxy != .manual { try values.encode(systemProxy, forKey: .systemProxy) }
+        if enhancedMode != .manual { try values.encode(enhancedMode, forKey: .enhancedMode) }
+        try values.encode(requiresAC, forKey: .requiresAC)
+        try values.encode(notify, forKey: .notify)
+        if !switches.isEmpty { try values.encode(switches, forKey: .switches) }
+        if let order { try values.encode(order, forKey: .order) }
     }
 
     public static let home = ModeProfile(
@@ -142,39 +213,113 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
         switches.contains { $0.state != .manual }
     }
 
-    public var entrySteps: [EntryStep] {
-        var switching: [EntryStep] = []
-        if usesClashMac { switching.append(.switchClash) }
-        if usesExternalSwitches { switching.append(.switchExternal) }
-        var steps: [EntryStep]
-        switch notify {
-        case .pause: steps = [.prepare, .activate, .notify] + switching
-        case .resume: steps = [.prepare] + switching + [.activate, .notify]
-        case .none: steps = [.prepare] + switching + [.activate]
+    public var defaultOrder: [ModeAction] {
+        var actions: [ModeAction] = []
+        if tailscale == .on { actions.append(.tailscale) }
+        if notify == .pause { actions.append(.notify) }
+        actions.append(contentsOf: switches.filter { $0.state != .manual }.map { .externalSwitch($0.id) })
+        if notify == .resume { actions.append(.notify) }
+        if tailscale == .off { actions.append(.tailscale) }
+        if usesClashMac { actions.append(.clashMac) }
+        return actions
+    }
+
+    public var resolvedOrder: [ModeAction] {
+        order ?? defaultOrder
+    }
+
+    public var hasCustomOrder: Bool {
+        resolvedOrder != defaultOrder
+    }
+
+    public var orderWarnings: [String] {
+        let actions = resolvedOrder
+        guard let notifyIndex = actions.firstIndex(of: .notify),
+              let tailscaleIndex = actions.firstIndex(of: .tailscale) else {
+            return []
         }
-        if tailscale == .off { steps.append(.disconnectTailscale) }
-        return steps
+        switch (notify, tailscale) {
+        case (.pause, .off) where tailscaleIndex < notifyIndex:
+            return ["Pause runs after Tailscale disconnects. T3 messages may fail to send."]
+        case (.resume, .on) where notifyIndex < tailscaleIndex:
+            return ["Resume runs before Tailscale connects. T3 messages will fail if Tailscale is off."]
+        case (.pause, .on) where notifyIndex < tailscaleIndex:
+            return ["Pause runs before Tailscale connects. T3 messages may fail if Tailscale is off."]
+        default:
+            return []
+        }
+    }
+
+    public var entrySteps: [EntryStep] {
+        let actions = resolvedOrder.compactMap { action -> EntryStep? in
+            switch action {
+            case .tailscale:
+                switch tailscale {
+                case .on: .connectTailscale
+                case .off: .disconnectTailscale
+                case .manual: nil
+                }
+            case .clashMac: usesClashMac ? .switchClash : nil
+            case .notify: notify != .none ? .notify : nil
+            case .externalSwitch(let id):
+                switches.contains { $0.id == id && $0.state != .manual } ? .switchExternal(id) : nil
+            }
+        }
+        switch notify {
+        case .pause:
+            return [.prepare, .activate] + actions
+        case .resume:
+            if let notifyIndex = actions.firstIndex(of: .notify) {
+                return [.prepare] + actions[..<notifyIndex] + [.activate] + actions[notifyIndex...]
+            }
+            return [.prepare] + actions + [.activate]
+        case .none:
+            return [.prepare] + actions + [.activate]
+        }
+    }
+
+    public func conditionsExpected(
+        beforeStepAt index: Int,
+        completed: Set<EntryStep>
+    ) -> Set<Condition> {
+        let prior = entrySteps.prefix(max(0, min(index, entrySteps.count)))
+        var conditions: Set<Condition> = []
+        if needsACPower { conditions.insert(.power) }
+        if needsTailscale {
+            if tailscale != .on || prior.contains(.connectTailscale) {
+                conditions.insert(.tailscale)
+            }
+            if completed.contains(.disconnectTailscale) {
+                conditions.remove(.tailscale)
+            }
+        }
+        if completed.contains(.switchClash) {
+            conditions.insert(.systemProxy)
+            conditions.insert(.enhancedMode)
+        }
+        return conditions
     }
 
     public func meetsRequirements(_ status: EnvironmentStatus) -> Bool {
         (!needsACPower || status.onAC) && (!needsTailscale || status.tailscaleConnected)
     }
 
-    public func drift(_ status: EnvironmentStatus) -> [Condition] {
+    public func drift(_ status: EnvironmentStatus, checking conditions: Set<Condition> = allConditions) -> [Condition] {
         var result: [Condition] = []
-        if needsACPower, !status.onAC { result.append(.power) }
-        if needsTailscale, !status.tailscaleConnected { result.append(.tailscale) }
-        if let target = systemProxy.target, status.systemProxy != (target ? .clashMac : .off) {
+        if conditions.contains(.power), needsACPower, !status.onAC { result.append(.power) }
+        if conditions.contains(.tailscale), needsTailscale, !status.tailscaleConnected { result.append(.tailscale) }
+        if conditions.contains(.systemProxy), let target = systemProxy.target,
+           status.systemProxy != (target ? .clashMac : .off) {
             result.append(.systemProxy)
         }
-        if let target = enhancedMode.target, status.enhancedMode != target {
+        if conditions.contains(.enhancedMode), let target = enhancedMode.target, status.enhancedMode != target {
             result.append(.enhancedMode)
         }
         return result
     }
 
-    public func ready(_ status: EnvironmentStatus) -> Bool {
-        drift(status).isEmpty
+    public func ready(_ status: EnvironmentStatus, checking conditions: Set<Condition> = allConditions) -> Bool {
+        drift(status, checking: conditions).isEmpty
     }
 
     public func driftIssues(_ status: EnvironmentStatus) -> [String] {
@@ -189,10 +334,11 @@ public struct ModeProfile: Decodable, Identifiable, Equatable, Sendable {
     }
 
     func behavesLike(_ other: ModeProfile) -> Bool {
-        var renamed = other
-        renamed.name = name
-        renamed.symbol = symbol
-        return self == renamed
+        var normalized = other
+        normalized.name = name
+        normalized.symbol = symbol
+        normalized.order = order
+        return self == normalized && resolvedOrder == other.resolvedOrder
     }
 }
 

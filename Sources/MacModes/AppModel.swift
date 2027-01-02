@@ -46,6 +46,7 @@ struct StatusBanner: Equatable {
 
 enum ManagerTab: String, CaseIterable, Identifiable {
     case switches = "Switches"
+    case order = "Order"
     case threads = "Threads"
     case settings = "Settings"
 
@@ -165,16 +166,38 @@ final class AppModel: ObservableObject {
         if switchRecord != record { switchRecord = record }
     }
 
-    private func switchSteps(for profile: ModeProfile) throws -> [SwitchStep] {
-        guard profile.usesExternalSwitches else { return [] }
-        guard configurationIssue == nil else {
-            throw AppProblem.message("Fix modes.json before using external switches. None were run.")
-        }
-        return try switches.steps(for: profile)
+    private struct ExternalPlan {
+        let trusted: [String: TrustedSwitch]
+        let failures: [String: any Error]
+        let globalFailure: (any Error)?
+        let steps: [SwitchStep]?
+
+        static let empty = ExternalPlan(trusted: [:], failures: [:], globalFailure: nil, steps: [])
     }
 
-    private func authorizedSwitches(for profile: ModeProfile) throws -> [TrustedSwitch]? {
-        let steps = try switchSteps(for: profile)
+    private func authorizedPlan(for profile: ModeProfile) throws -> ExternalPlan? {
+        guard profile.usesExternalSwitches else { return .empty }
+        if configurationIssue != nil {
+            let error = AppProblem.message("Fix modes.json before using external switches. None were run.")
+            guard profile.notify == .pause else { throw error }
+            return ExternalPlan(trusted: [:], failures: [:], globalFailure: error, steps: nil)
+        }
+
+        var steps: [SwitchStep] = []
+        var failures: [String: any Error] = [:]
+        for action in profile.resolvedOrder {
+            guard case .externalSwitch(let id) = action else { continue }
+            do {
+                if let step = try switches.step(for: id, in: profile) {
+                    steps.append(step)
+                }
+            } catch {
+                guard profile.notify == .pause else { throw error }
+                failures[id] = error
+                break
+            }
+        }
+
         let unapproved = steps.map(\.definition).filter { !switchTrust.allows($0) }
         if !unapproved.isEmpty {
             guard SwitchConsent.ask(unapproved) else {
@@ -183,14 +206,30 @@ final class AppModel: ObservableObject {
             }
             let latest = modeStore.reload()
             reloadSwitches()
+            let reloadedSteps = steps.compactMap { try? switches.step(for: $0.definition.id, in: profile) }
             guard latest.issue == nil, latest.configuration?.selection(profile) != nil,
-                  (try? switches.steps(for: profile)) == steps else {
+                  reloadedSteps == steps else {
                 statusBanner = StatusBanner(.warning, "Settings changed during review. Nothing was switched. Try again.")
                 return nil
             }
             guard saveApproval(of: unapproved) else { return nil }
         }
-        return try switchTrust.authorize(steps)
+        let authorized = try switchTrust.authorize(steps)
+        let trusted = Dictionary(uniqueKeysWithValues: authorized.map { ($0.definition.id, $0) })
+        return ExternalPlan(
+            trusted: trusted,
+            failures: failures,
+            globalFailure: nil,
+            steps: failures.isEmpty ? steps : nil
+        )
+    }
+
+    private func switchSteps(for profile: ModeProfile) throws -> [SwitchStep] {
+        guard profile.usesExternalSwitches else { return [] }
+        guard configurationIssue == nil else {
+            throw AppProblem.message("Fix modes.json before using external switches. None were run.")
+        }
+        return try switches.steps(for: profile)
     }
 
     private func saveApproval(of definitions: [SwitchDefinition]) -> Bool {
@@ -320,21 +359,25 @@ final class AppModel: ObservableObject {
         statusBanner = nil
         defer { isSwitching = false }
 
-        let external: Result<[TrustedSwitch], any Error>
+        let externalPlan: ExternalPlan
         do {
-            guard let authorized = try authorizedSwitches(for: profile) else { return }
-            external = .success(authorized)
+            guard let plan = try authorizedPlan(for: profile) else { return }
+            externalPlan = plan
         } catch {
-            guard profile.notify == .pause else {
-                statusBanner = StatusBanner(error)
-                return
-            }
-            external = .failure(error)
+            statusBanner = StatusBanner(error)
+            return
         }
 
+        var completed: Set<ModeProfile.EntryStep> = []
+        var appliedSwitches: [TrustedSwitch] = []
+        var verifiedSwitchCount = 0
         var results: [StatusBanner] = []
         var activated = false
-        steps: for step in profile.entrySteps {
+        var externalSwitchesStopped = false
+
+        let entrySteps = profile.entrySteps
+        steps: for (index, step) in entrySteps.enumerated() {
+            let expected = profile.conditionsExpected(beforeStepAt: index, completed: completed)
             do {
                 switch step {
                 case .prepare:
@@ -342,28 +385,71 @@ final class AppModel: ObservableObject {
                         try ModeSwitcher.prepare(profile, clashMac: clashMac)
                     }.value
                     switchRecord.invalidate()
-                case .switchClash:
+                case .connectTailscale:
                     liveStatus = try await Task.detached(priority: .userInitiated) {
-                        try ModeSwitcher.switchClash(profile)
+                        try ModeSwitcher.connectTailscale(profile, clashMac: clashMac)
                     }.value
-                case .switchExternal:
-                    let authorized = try external.get()
-                    let recorder = ExternalSwitcher.recorder()
-                    defer { switchRecord.merge(recorder.checks) }
-                    liveStatus = try await Task.detached(priority: .userInitiated) {
-                        try ExternalSwitcher.apply(authorized, for: profile, clashMac: clashMac, recorder: recorder)
-                    }.value
-                case .activate:
-                    activeMode = profile
-                    activeSwitches = try? external.get().map(\.step)
-                    activated = true
-                case .notify:
-                    if let result = await notifyOnEntry(profile) { results.append(result) }
                 case .disconnectTailscale:
                     liveStatus = try await Task.detached(priority: .userInitiated) {
                         try TailscaleProbe.disconnect(clashMac: clashMac)
                     }.value
+                case .switchClash:
+                    liveStatus = try await Task.detached(priority: .userInitiated) {
+                        try ModeSwitcher.switchClash(profile, checking: expected)
+                    }.value
+                case .switchExternal(let id):
+                    guard !externalSwitchesStopped else { continue }
+                    let item: TrustedSwitch
+                    if let found = externalPlan.trusted[id] {
+                        item = found
+                    } else if let failure = externalPlan.failures[id] {
+                        externalSwitchesStopped = true
+                        throw failure
+                    } else if let failure = externalPlan.globalFailure {
+                        externalSwitchesStopped = true
+                        throw failure
+                    } else {
+                        continue
+                    }
+                    let recorder = ExternalSwitcher.recorder()
+                    defer { switchRecord.merge(recorder.checks) }
+                    do {
+                        liveStatus = try await Task.detached(priority: .userInitiated) {
+                            try ExternalSwitcher.apply(
+                                [item], for: profile, checking: expected, clashMac: clashMac, recorder: recorder
+                            )
+                        }.value
+                        appliedSwitches.append(item)
+                        let nextIsExternal: Bool
+                        if index + 1 < entrySteps.count, case .switchExternal = entrySteps[index + 1] {
+                            nextIsExternal = true
+                        } else {
+                            nextIsExternal = false
+                        }
+                        if !nextIsExternal, appliedSwitches.count > 1, appliedSwitches.count > verifiedSwitchCount {
+                            let toVerify = appliedSwitches
+                            try await Task.detached(priority: .userInitiated) {
+                                try ExternalSwitcher.verify(toVerify, recorder: recorder)
+                            }.value
+                            verifiedSwitchCount = appliedSwitches.count
+                        }
+                    } catch {
+                        externalSwitchesStopped = true
+                        throw error
+                    }
+                case .activate:
+                    activeMode = profile
+                    activeSwitches = externalPlan.steps
+                    activated = true
+                case .notify:
+                    let notifyConditions = profile.notify == .resume
+                        ? expected.union([.power, .tailscale])
+                        : expected
+                    if let result = await notifyOnEntry(profile, checking: notifyConditions) {
+                        results.append(result)
+                    }
                 }
+                completed.insert(step)
             } catch {
                 results.append(StatusBanner(error))
                 liveStatus = await Task.detached(priority: .userInitiated) {
@@ -386,7 +472,10 @@ final class AppModel: ObservableObject {
         statusBanner = StatusBanner.combined(results)
     }
 
-    private func notifyOnEntry(_ profile: ModeProfile) async -> StatusBanner? {
+    private func notifyOnEntry(
+        _ profile: ModeProfile,
+        checking conditions: Set<ModeProfile.Condition>
+    ) async -> StatusBanner? {
         guard let kind = profile.deliveryKind else { return nil }
         let targets = pendingEntries(for: profile)
         guard !targets.isEmpty else { return nil }
@@ -394,7 +483,42 @@ final class AppModel: ObservableObject {
             return StatusBanner(.warning, "Configure your SSH target in T3 Server settings to notify threads.")
         }
         isSending = true
-        return await executeSend(.mode(profile, kind), targets: targets)
+        return await executeSend(.mode(profile, kind, conditions), targets: targets)
+    }
+
+    func updateOrder(_ newOrder: [ModeAction], for profileID: String) {
+        guard !isSwitching, !isSending, !isAddingThread else { return }
+        guard configurationIssue == nil, let current = configuration,
+              let index = current.profiles.firstIndex(where: { $0.id == profileID }) else { return }
+        var updatedProfiles = current.profiles
+        var profile = updatedProfiles[index]
+        guard Set(newOrder) == Set(profile.defaultOrder), newOrder.count == profile.defaultOrder.count else { return }
+        let storedOrder = newOrder == profile.defaultOrder ? nil : newOrder
+        guard profile.order != storedOrder else { return }
+        profile.order = storedOrder
+        updatedProfiles[index] = profile
+        let updatedConfiguration = ModeConfiguration(
+            profiles: updatedProfiles,
+            departureMinutes: current.departureMinutes
+        )
+        do {
+            try modeStore.save(updatedConfiguration, expected: current)
+            configuration = updatedConfiguration
+            if activeMode?.id == profileID {
+                activeMode = profile
+                if activeSwitches != nil {
+                    activeSwitches = try? switches.steps(for: profile)
+                }
+            }
+        } catch {
+            reloadModes()
+            statusBanner = StatusBanner(.warning, error.localizedDescription)
+        }
+    }
+
+    func resetOrder(for profileID: String) {
+        guard let profile = profiles.first(where: { $0.id == profileID }) else { return }
+        updateOrder(profile.defaultOrder, for: profileID)
     }
 
     func clearActiveMode() {
@@ -526,7 +650,7 @@ final class AppModel: ObservableObject {
                 return
             }
         }
-        statusBanner = await executeSend(.mode(profile, kind), targets: targets)
+        statusBanner = await executeSend(.mode(profile, kind, ModeProfile.allConditions), targets: targets)
     }
 
     var departurePresets: [Int] {
@@ -562,7 +686,7 @@ final class AppModel: ObservableObject {
     }
 
     private enum SendBatch {
-        case mode(ModeProfile, DeliveryKind)
+        case mode(ModeProfile, DeliveryKind, Set<ModeProfile.Condition>)
         case prepare(Date)
         case cancel
     }
@@ -571,7 +695,8 @@ final class AppModel: ObservableObject {
         defer { isSending = false }
         statusBanner = nil
         let settingsSnapshot = state.settings
-        let resuming: ModeProfile? = if case .mode(let profile, .resume) = batch { profile } else { nil }
+        let resuming: (profile: ModeProfile, conditions: Set<ModeProfile.Condition>)? =
+            if case .mode(let profile, .resume, let conditions) = batch { (profile, conditions) } else { nil }
 
         var sentCount = 0
         var skippedCount = 0
@@ -583,7 +708,7 @@ final class AppModel: ObservableObject {
             var departure: Departure?
             var sendBefore: Date?
             switch batch {
-            case .mode(let profile, let kind):
+            case .mode(let profile, let kind, _):
                 message = settingsSnapshot.renderedMessage(kind, modeName: profile.name)
             case .prepare(let deadline):
                 let notice = Departure.prepare(deadline)
@@ -611,7 +736,12 @@ final class AppModel: ObservableObject {
             let inspection: Recipient.ThreadInspection
             do {
                 inspection = try await Task.detached(priority: .userInitiated) {
-                    try T3Messenger.preflight(recipient, resuming: resuming, settings: settingsSnapshot)
+                    try T3Messenger.preflight(
+                        recipient,
+                        resuming: resuming?.profile,
+                        checking: resuming?.conditions ?? ModeProfile.allConditions,
+                        settings: settingsSnapshot
+                    )
                 }.value
             } catch {
                 rowFeedback[entry.id] = error.localizedDescription
@@ -641,7 +771,12 @@ final class AppModel: ObservableObject {
             do {
                 let verification = try await Task.detached(priority: .userInitiated) {
                     try T3Messenger.dispatchSend(
-                        message, before: deadline, to: recipient, resuming: resuming, settings: settingsSnapshot
+                        message,
+                        before: deadline,
+                        to: recipient,
+                        resuming: resuming?.profile,
+                        checking: resuming?.conditions ?? ModeProfile.allConditions,
+                        settings: settingsSnapshot
                     )
                 }.value
 
@@ -653,7 +788,7 @@ final class AppModel: ObservableObject {
                             state.entries[currentIndex] = beforeLockout
                             state.entries[currentIndex].title = inspection.title
                             state.entries[currentIndex].recordDeparture(departure)
-                        } else if case .mode(_, let kind) = batch {
+                        } else if case .mode(_, let kind, _) = batch {
                             state.entries[currentIndex].markDelivered(kind)
                         }
                         do {
@@ -699,7 +834,7 @@ final class AppModel: ObservableObject {
         let action = switch batch {
         case .prepare: "departure notice"
         case .cancel: "cancellation"
-        case .mode(_, let kind): kind.actionLabel
+        case .mode(_, let kind, _): kind.actionLabel
         }
         if answeredWarning {
             return StatusBanner(.error, "T3 answered an intervening question on a thread. Check T3 immediately.")

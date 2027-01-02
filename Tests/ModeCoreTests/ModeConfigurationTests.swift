@@ -29,7 +29,7 @@ final class ModeConfigurationTests: XCTestCase {
         XCTAssertEqual(try ModeConfiguration.parse(data), .defaults)
         XCTAssertEqual(ModeConfiguration.defaults.profiles, [.home, .onTheGo])
         XCTAssertFalse(ModeConfiguration.defaults.usesClashMac)
-        XCTAssertEqual(ModeProfile.home.entrySteps, [.prepare, .activate, .notify])
+        XCTAssertEqual(ModeProfile.home.entrySteps, [.prepare, .connectTailscale, .activate, .notify])
         XCTAssertEqual(ModeProfile.onTheGo.entrySteps, [.prepare, .activate, .notify, .disconnectTailscale])
     }
 
@@ -120,14 +120,17 @@ final class ModeConfigurationTests: XCTestCase {
     }
 
     func testEntryOrder() {
-        XCTAssertEqual(ModeProfile.clashHome.entrySteps, [.prepare, .switchClash, .activate, .notify])
+        XCTAssertEqual(
+            ModeProfile.clashHome.entrySteps,
+            [.prepare, .connectTailscale, .activate, .notify, .switchClash]
+        )
         XCTAssertEqual(
             ModeProfile.clashOnTheGo.entrySteps,
-            [.prepare, .activate, .notify, .switchClash, .disconnectTailscale]
+            [.prepare, .activate, .notify, .disconnectTailscale, .switchClash]
         )
         var quiet = ModeProfile.clashOnTheGo
         quiet.notify = .none
-        XCTAssertEqual(quiet.entrySteps, [.prepare, .switchClash, .activate, .disconnectTailscale])
+        XCTAssertEqual(quiet.entrySteps, [.prepare, .disconnectTailscale, .switchClash, .activate])
         quiet.tailscale = .manual
         XCTAssertEqual(quiet.entrySteps, [.prepare, .switchClash, .activate])
     }
@@ -138,15 +141,183 @@ final class ModeConfigurationTests: XCTestCase {
         home.switches = [SwitchSetting(id: "music", state: .manual)]
         XCTAssertEqual(home.entrySteps, ModeProfile.clashHome.entrySteps)
         home.switches = [music]
-        XCTAssertEqual(home.entrySteps, [.prepare, .switchClash, .switchExternal, .activate, .notify])
+        XCTAssertEqual(
+            home.entrySteps,
+            [.prepare, .connectTailscale, .switchExternal("music"), .activate, .notify, .switchClash]
+        )
         var onTheGo = ModeProfile.clashOnTheGo
         onTheGo.switches = [music]
         XCTAssertEqual(
             onTheGo.entrySteps,
-            [.prepare, .activate, .notify, .switchClash, .switchExternal, .disconnectTailscale]
+            [.prepare, .activate, .notify, .switchExternal("music"), .disconnectTailscale, .switchClash]
         )
         let configuration = ModeConfiguration(profiles: [home], departureMinutes: [5])
         XCTAssertNil(configuration.selection(.clashHome))
         XCTAssertNil(configuration.activeProfile(replacing: .clashHome))
+    }
+
+    func testCustomActionOrderAndConditions() throws {
+        var resume = ModeProfile.clashStablePlace
+        resume.switches = [
+            SwitchSetting(id: "music", state: .off),
+            SwitchSetting(id: "focus", state: .on),
+            SwitchSetting(id: "ignored", state: .manual),
+        ]
+        resume.order = [.externalSwitch("focus"), .clashMac, .tailscale, .notify, .externalSwitch("music")]
+        XCTAssertTrue(resume.hasCustomOrder)
+        XCTAssertTrue(resume.orderWarnings.isEmpty)
+        XCTAssertEqual(
+            resume.entrySteps,
+            [
+                .prepare,
+                .switchExternal("focus"),
+                .switchClash,
+                .connectTailscale,
+                .activate,
+                .notify,
+                .switchExternal("music"),
+            ]
+        )
+
+        XCTAssertEqual(resume.conditionsExpected(beforeStepAt: 1, completed: [.prepare]), [.power])
+        XCTAssertEqual(resume.conditionsExpected(beforeStepAt: 2, completed: [.prepare]), [.power])
+        XCTAssertEqual(
+            resume.conditionsExpected(beforeStepAt: 3, completed: [.prepare, .switchClash]),
+            [.power, .systemProxy, .enhancedMode]
+        )
+        XCTAssertEqual(
+            resume.conditionsExpected(beforeStepAt: 5, completed: [.prepare, .switchClash, .connectTailscale]),
+            ModeProfile.allConditions
+        )
+
+        let pauseWithTailscaleOn = ModeProfile(
+            id: "pauseOn", name: "Pause On", symbol: "bolt", tailscale: .on,
+            systemProxy: .off, enhancedMode: .off, requiresAC: true, notify: .pause,
+            switches: [SwitchSetting(id: "music", state: .off)]
+        )
+        XCTAssertEqual(
+            pauseWithTailscaleOn.entrySteps,
+            [.prepare, .activate, .connectTailscale, .notify, .switchExternal("music"), .switchClash]
+        )
+        XCTAssertEqual(
+            pauseWithTailscaleOn.conditionsExpected(beforeStepAt: 4, completed: [.prepare, .activate]),
+            [.power, .tailscale]
+        )
+        XCTAssertEqual(
+            pauseWithTailscaleOn.conditionsExpected(beforeStepAt: 5, completed: [.prepare, .activate]),
+            [.power, .tailscale]
+        )
+
+        var pauseBeforeTailscale = pauseWithTailscaleOn
+        pauseBeforeTailscale.order = [.externalSwitch("music"), .clashMac, .tailscale, .notify]
+        XCTAssertEqual(
+            pauseBeforeTailscale.conditionsExpected(beforeStepAt: 2, completed: [.prepare, .activate]),
+            [.power]
+        )
+        XCTAssertEqual(
+            pauseBeforeTailscale.conditionsExpected(beforeStepAt: 3, completed: [.prepare, .activate]),
+            [.power]
+        )
+
+        var clashLast = ModeProfile.clashStablePlace
+        XCTAssertFalse(clashLast.hasCustomOrder)
+        XCTAssertEqual(
+            clashLast.conditionsExpected(beforeStepAt: 3, completed: [.prepare, .connectTailscale, .activate]),
+            [.power, .tailscale]
+        )
+        let onlineBeforeClash = EnvironmentStatus(
+            onAC: true, tailscaleConnected: true, systemProxy: .clashMac,
+            clashSavedProxy: true, clashRuntimeTUN: false, clashSavedTUN: false
+        )
+        XCTAssertTrue(clashLast.ready(onlineBeforeClash, checking: [.power, .tailscale]))
+        XCTAssertFalse(clashLast.ready(onlineBeforeClash))
+
+        clashLast.order = clashLast.defaultOrder
+        XCTAssertFalse(clashLast.hasCustomOrder)
+        let configExplicit = ModeConfiguration(profiles: [clashLast], departureMinutes: [30])
+        XCTAssertEqual(configExplicit.activeProfile(replacing: .clashStablePlace), clashLast)
+        XCTAssertNil(configExplicit.selection(.clashStablePlace))
+
+        var reordered = ModeProfile.clashStablePlace
+        reordered.order = [.tailscale, .clashMac, .notify]
+        let configReordered = ModeConfiguration(profiles: [reordered], departureMinutes: [30])
+        XCTAssertNil(configReordered.activeProfile(replacing: .clashStablePlace))
+    }
+
+    func testOrderWarnings() {
+        XCTAssertTrue(ModeProfile.home.orderWarnings.isEmpty)
+        XCTAssertTrue(ModeProfile.onTheGo.orderWarnings.isEmpty)
+        XCTAssertTrue(ModeProfile.clashStablePlace.orderWarnings.isEmpty)
+        XCTAssertTrue(ModeProfile.clashOnTheGo.orderWarnings.isEmpty)
+
+        var pauseAfterTailscale = ModeProfile.clashOnTheGo
+        pauseAfterTailscale.order = [.tailscale, .notify, .clashMac]
+        XCTAssertEqual(pauseAfterTailscale.orderWarnings.count, 1)
+        XCTAssertTrue(pauseAfterTailscale.orderWarnings[0].contains("Pause runs after Tailscale disconnects"))
+
+        var resumeBeforeTailscale = ModeProfile.clashHome
+        resumeBeforeTailscale.order = [.notify, .tailscale, .clashMac]
+        XCTAssertEqual(resumeBeforeTailscale.orderWarnings.count, 1)
+        XCTAssertTrue(resumeBeforeTailscale.orderWarnings[0].contains("Resume runs before Tailscale connects"))
+
+        var pauseBeforeConnect = ModeProfile(
+            id: "hybrid", name: "Hybrid", symbol: "bolt", tailscale: .on,
+            requiresAC: false, notify: .pause, order: [.notify, .tailscale]
+        )
+        XCTAssertEqual(pauseBeforeConnect.orderWarnings.count, 1)
+        XCTAssertTrue(pauseBeforeConnect.orderWarnings[0].contains("Pause runs before Tailscale connects"))
+        pauseBeforeConnect.order = [.tailscale, .notify]
+        XCTAssertTrue(pauseBeforeConnect.orderWarnings.isEmpty)
+    }
+
+    func testStoreSaveRoundTripPermissionsAndConflictDetection() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacModesConfigTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let url = dir.appendingPathComponent("nested/modes.json")
+        var store = ModeConfigurationStore(url: url)
+        XCTAssertEqual(store.reload().configuration, .defaults)
+
+        var reorderedHome = ModeProfile.home
+        reorderedHome.order = [.notify, .tailscale]
+        let updated = ModeConfiguration(profiles: [reorderedHome, .onTheGo], departureMinutes: [30, 60, 120, 180])
+        try store.save(updated, expected: .defaults)
+        XCTAssertEqual(store.reload().configuration, updated)
+
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        XCTAssertEqual((attrs[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+        let encoded = try updated.encodedData()
+        XCTAssertEqual(try ModeConfiguration.parse(encoded), updated)
+
+        let external = #"{"profiles":[{"id":"cafe","name":"Café","symbol":"cup.and.saucer.fill","tailscale":"on","requiresAC":false,"notify":"none"}]}"#
+        try Data(external.utf8).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try store.save(.defaults, expected: updated)) { error in
+            XCTAssertTrue(error is ConfigurationError)
+        }
+        XCTAssertEqual(store.reload().configuration?.profiles.map(\.id), ["cafe"])
+
+        try Data("{broken".utf8).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try store.save(.defaults, expected: nil))
+        XCTAssertEqual(String(decoding: try Data(contentsOf: url), as: UTF8.self), "{broken")
+
+        let legacy = #"{"home":"on","stablePlace":"on","onTheGo":"off","departureMinutes":[15]}"#
+        try Data(legacy.utf8).write(to: url, options: .atomic)
+        let loadedLegacy = try XCTUnwrap(store.reload().configuration)
+        var customClash = loadedLegacy.profiles[0]
+        customClash.order = [.clashMac, .tailscale, .notify]
+        let upgraded = ModeConfiguration(
+            profiles: [customClash, loadedLegacy.profiles[1], loadedLegacy.profiles[2]],
+            departureMinutes: loadedLegacy.departureMinutes
+        )
+        try store.save(upgraded, expected: loadedLegacy)
+        XCTAssertEqual(store.reload().configuration, upgraded)
+
+        let target = dir.appendingPathComponent("real.json")
+        try Data(external.utf8).write(to: target)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        XCTAssertThrowsError(try store.save(.defaults, expected: nil))
     }
 }

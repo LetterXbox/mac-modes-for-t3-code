@@ -112,6 +112,8 @@ final class ClashStepTests: XCTestCase {
         XCTAssertFalse(enhancedOn.canPress(in: clashProxy, for: .clashStablePlace))
         XCTAssertTrue(enhancedOn.canPress(in: status(), for: .clashStablePlace))
         XCTAssertFalse(enhancedOn.canPress(in: status(tailscale: false), for: .clashStablePlace))
+        XCTAssertTrue(enhancedOn.canPress(in: status(tailscale: false), for: .clashStablePlace, checking: [.power]))
+        XCTAssertFalse(enhancedOn.canPress(in: status(ac: false, tailscale: false), for: .clashStablePlace, checking: [.power]))
         XCTAssertTrue(enhancedOff.canPress(in: status(enhanced: true), for: .clashHome))
         XCTAssertFalse(enhancedOff.canPress(in: status(enhanced: false), for: .clashHome))
     }
